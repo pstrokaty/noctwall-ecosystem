@@ -37,7 +37,9 @@
     "msPerfil": 2000,
     "msFade": 130,
     "glow": 0.9,
-    "lineWidth": 1.5
+    "lineWidth": 1.5,
+    "fgMode": "random",
+    "genMode": "random"
   },
   "plugins": {
     "enabled": [

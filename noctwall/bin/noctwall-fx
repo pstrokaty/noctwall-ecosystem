@@ -333,7 +333,7 @@ def perfil(img, force=False):
     # not almost all of it (Charizard: the model calls the whole poster
     # "foreground") nor a crumb, and that the model is sure about.
     ok = 0.008 <= cover <= 0.72 and unsure <= 0.06
-    meta = {"img": img, "ok": ok, "cover": round(cover, 3), "unsure": round(unsure, 3), "w": w, "h": h}
+    meta = {"img": img, "ok": ok, "hasForeground": bool(ok), "cover": round(cover, 3), "unsure": round(unsure, 3), "w": w, "h": h}
     if not ok:
         json.dump(meta, open(meta_path, "w"))
         return None
@@ -480,7 +480,7 @@ def warm(folder):
         for name, _, _ in now:
             try:
                 r = perfil(os.path.join(folder, name))
-                print(("perfil  " if r else "contagio") + "  " + name, flush=True)
+                print(("perfil   fg=yes" if r else "contagio fg=no ") + "  " + name, flush=True)
             except Exception as e:                       # one bad file must not stop the rest
                 print(f"error     {name}: {e}", file=sys.stderr, flush=True)
         seen = now
@@ -512,7 +512,7 @@ def main(argv):
         # too. That costs ~7 s on the GPU the first time, so it says so.
         img = rest[0]
         if os.path.basename(img) in sin_perfil():
-            print("contagio", *contagio(img))
+            print("general", *contagio(img))
             return 0
         base = os.path.join(CACHE, "perfil", _key(img))
         try:
@@ -521,7 +521,7 @@ def main(argv):
             meta = None
         r = None
         if meta is not None:
-            if meta.get("ok") and os.path.exists(base + "-campo.png") and os.path.exists(base + "-linea.png"):
+            if meta.get("hasForeground", meta.get("ok")) and os.path.exists(base + "-campo.png") and os.path.exists(base + "-linea.png"):
                 r = (base + "-campo.png", base + "-linea.png")
         elif os.path.exists(VENV_PY) and "--sin-esperar" not in rest:
             _reexec_in_venv()
@@ -547,9 +547,9 @@ def main(argv):
                 signal.alarm(0)
                 aviso.cancel()
         if r:
-            print("perfil", *r)
+            print("fg", *r)
         else:
-            print("contagio", *contagio(img))
+            print("general", *contagio(img))
         return 0
     if cmd == "instalar":
         import shutil

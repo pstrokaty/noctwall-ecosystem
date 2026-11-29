@@ -26,7 +26,11 @@ Scope {
 
     property string oldPath: ""
     property string newPath: ""
-    property string kind: "contagio"
+    property string kind: "general"
+    property string fgMode: "random"
+    property string genMode: "random"
+    property string lastFgMode: ""
+    property string lastGenMode: ""
     property bool spanMode: false
     property string fieldPath: ""
     property string linePath: ""
@@ -40,6 +44,7 @@ Scope {
     property color ember: "#ff7a00"
     property color ink: "#ffffff"
     property real seed: 0
+    property int _activeMode: 0
     property int readyCount: 0
     readonly property int screenCount: screens.instances.length
     readonly property bool active: phase !== "idle"
@@ -53,13 +58,38 @@ Scope {
         root.spanMode = (span === true || span === "true" || span === "1" || span === "span")
         if (root.active) root.finish()
         root.oldPath = o; root.newPath = n
-        root.kind = k === "perfil" ? "perfil" : "contagio"
+        const isFg = (k === "fg" || k === "perfil")
+        root.kind = isFg ? "fg" : "general"
         root.fieldPath = f; root.linePath = l || f
         root.autoGo = go
         root.t = 0; root.fade = 0; root.readyCount = 0; root.swapped = false
         root.gen++
         root.phase = "loading"
         watchdog.restart()
+    }
+
+    function pickMode() {
+        const FG_MODES  = ["perfil", "parallax", "aura", "prism", "eclipse"]
+        const GEN_MODES = ["contagio", "iris", "curtain", "mosaic", "luma"]
+        const modeNum = {
+            contagio: 0, iris: 1, curtain: 2, mosaic: 3, luma: 4,
+            perfil: 10, parallax: 11, aura: 12, prism: 13, eclipse: 14
+        }
+        let name
+        if (root.kind === "fg") {
+            if (root.fgMode === "random") {
+                const pool = FG_MODES.filter(m => m !== root.lastFgMode)
+                name = pool[Math.floor(Math.random() * pool.length)]
+            } else { name = root.fgMode }
+            root.lastFgMode = name
+        } else {
+            if (root.genMode === "random") {
+                const pool = GEN_MODES.filter(m => m !== root.lastGenMode)
+                name = pool[Math.floor(Math.random() * pool.length)]
+            } else { name = root.genMode }
+            root.lastGenMode = name
+        }
+        return modeNum[name] !== undefined ? modeNum[name] : (root.kind === "fg" ? 10 : 0)
     }
 
     function screenReady() {
@@ -77,7 +107,8 @@ Scope {
         root.ink = "#ffffff"
         root.seed = Math.random() * 100
         root.phase = "run"
-        run.duration = root.kind === "perfil" ? root.msPerfil : root.msContagio
+        run.duration = root.kind === "fg" ? root.msPerfil : root.msContagio
+        root._activeMode = root.pickMode()
         run.restart()
         if (!root.dry) fadeIn.restart()
     }
@@ -170,6 +201,18 @@ Scope {
             root[key] = Number(value)
             return key + "=" + root[key]
         }
+        function setMode(key: string, value: string): string {
+            if (key === "fgMode")  { root.fgMode  = value; return "fgMode="  + value }
+            if (key === "genMode") { root.genMode = value; return "genMode=" + value }
+            return "unknown"
+        }
+    }
+
+    property var transitionsCfg: ({})
+    onTransitionsCfgChanged: {
+        const tr = root.transitionsCfg
+        if (tr && tr.fgMode  !== undefined) root.fgMode  = tr.fgMode
+        if (tr && tr.genMode !== undefined) root.genMode = tr.genMode
     }
 
     readonly property var activeScreens: Quickshell.screens.filter(s => !root.onlyScreen || s.name === root.onlyScreen)
@@ -209,7 +252,7 @@ Scope {
                 sourceSize: root.spanMode ? Qt.size(root.deskW, root.deskH) : Qt.size(win.width, win.height)
                 fillMode: Image.PreserveAspectCrop }
             Image { id: fieldImg; visible: false; asynchronous: true; cache: false
-                smooth: root.kind === "perfil"
+                smooth: root.kind === "fg"
                 source: root.fieldPath ? "file://" + root.fieldPath : "" }
             Image { id: lineImg; visible: false; asynchronous: true; cache: false
                 source: root.linePath ? "file://" + root.linePath : "" }
@@ -242,7 +285,7 @@ Scope {
                 property var fieldTex: fieldImg
                 property var lineTex: lineImg
                 property real t: root.t
-                property real mode: root.kind === "perfil" ? 1 : 0
+                property real mode: root._activeMode
                 property real sw: root.spanMode ? root.deskW : win.width
                 property real sh: root.spanMode ? root.deskH : win.height
                 property real fw: Math.max(fieldImg.implicitWidth, 1)

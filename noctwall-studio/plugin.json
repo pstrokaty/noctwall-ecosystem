@@ -1,7 +1,7 @@
 {
   "id": "noctwall-studio",
   "name": "NoctWall Studio",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Live visual geometry, 3D perspective, glow and path configurator for NoctWall",
   "slots": [
     "StageOverlay.qml"

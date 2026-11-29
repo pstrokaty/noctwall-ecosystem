@@ -105,8 +105,192 @@ vec3 outline(vec2 uv) {
     return c;
 }
 
+vec3 iris(vec2 uv) {
+    // Mode 1: aspect-correct radial iris wave from a seeded off-centre point
+    vec2 centre = vec2(0.5) + (vec2(fract(seed * 1.37), fract(seed * 2.91)) - 0.5) * 0.28;
+    vec2 asp = vec2(sw / max(sh, 1.0), 1.0);
+    vec2 d = (uv - centre) * asp;
+    float dist = length(d);
+    float maxDist = length(max(centre, 1.0 - centre) * asp);
+    float T = mix(-0.05, maxDist + 0.05, escena(t));
+    float front = 1.0 - smoothstep(T - 0.015, T + 0.04, dist);
+    vec2 refr = (normalize(d + vec2(1e-5)) / asp) * sin(PI * clamp((dist - T) / 0.06 + 0.5, 0.0, 1.0)) * 0.012;
+    vec3 oldC = oldAt(uv + refr * (1.0 - front));
+    vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
+    float gEdge = exp(-abs(dist - T) / 0.022) * sin(PI * t);
+    return mix(oldC, newC, front) + ember.rgb * glow * gEdge * 0.55;
+}
+
+vec3 curtain(vec2 uv) {
+    // Mode 2: aspect-invariant diagonal light-sweep curtain
+    vec2 asp = vec2(sw / max(sh, 1.0), 1.0);
+    vec2 dir = normalize(vec2(1.0, 0.35));
+    float diag = dot(uv * asp, dir);
+    float maxDiag = dot(asp, dir);
+    float T = mix(-0.06, maxDiag + 0.06, escena(t));
+    float edge = 1.0 - smoothstep(T - 0.015, T + 0.075, diag);
+    float gEdge = exp(-abs(diag - T) / 0.03) * sin(PI * t);
+    vec3 oldC = oldAt(uv);
+    vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
+    vec3 c = mix(oldC, newC, edge);
+    c += ember.rgb * glow * gEdge * 0.6;
+    c = mix(c, ink.rgb * luma(c), (1.0 - edge) * 0.12);
+    return c;
+}
+
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + seed * 7.31) * 43758.5453); }
+
+vec3 mosaic(vec2 uv) {
+    // Mode 3: square pixel-sized tiled mosaic
+    vec2 cells = floor(vec2(sw, sh) / 28.0);
+    vec2 gid = floor(uv * cells);
+    float cellT = hash2(gid) * 0.65 + (gid.x / max(cells.x - 1.0, 1.0)) * 0.35;
+    float T = escena(t) * 1.04 - 0.02;
+    float on = smoothstep(cellT - 0.01, cellT + 0.01, T);
+    vec3 oldC = oldAt(uv);
+    vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
+    float flash = exp(-(T - cellT) * (T - cellT) / 0.0012) * sin(PI * t) * on;
+    return mix(oldC, mix(newC, newC + ember.rgb * glow * flash, flash), on);
+}
+
+vec3 luma_flow(vec2 uv) {
+    // Mode 4: luminance-driven transition blended with the outside surface wave
+    vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
+    float s = surface(uv);
+    float threshold = (1.0 - luma(newC)) * 0.65 + s * 0.35;
+    float T = escena(t) * 1.10 - 0.05;
+    float blend = smoothstep(threshold - 0.04, threshold + 0.04, T);
+    vec3 oldC = oldAt(uv);
+    return mix(oldC, newC, blend);
+}
+
+vec3 parallax(vec2 uv) {
+    // Mode 11: 2.5D pop — background recedes, character zooms in
+    float zCh = mix(1.07, 1.0, escena(t));
+    float zBg = 1.0 + 0.04 * (1.0 - escena(t));
+    vec4 f = texture(fieldTex, newUv(uv, zCh));
+    float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
+    float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
+
+    vec3 st = oldAt(uv);
+    float bgT = escena(t / 0.5);
+    st = mix(st, vec3(luma(st)), 0.35 * bgT) * (1.0 - 0.25 * bgT);
+    vec3 bgNew = texture(newTex, newUv(uv, zBg)).rgb;
+    float bgBlend = smoothstep(0.0, 0.55, t);
+    vec3 bg = mix(st, bgNew, bgBlend);
+
+    float fgReveal = inside * smoothstep(0.0, 0.35, t);
+    float shadow = (1.0 - smoothstep(0.0, 1.0, f.r)) * (1.0 - inside) * 0.55 * escena(t);
+    bg = mix(bg, ink.rgb, shadow);
+
+    vec3 fgNew = texture(newTex, newUv(uv, zCh)).rgb;
+    vec3 c = mix(bg, fgNew, fgReveal);
+
+    float arrive = escena(clamp((t - 0.35) / 0.45, 0.0, 1.0));
+    float ring = exp(-abs(sdPx) / max(lineW * 2.0, 1.0)) * sin(PI * arrive);
+    c = mix(c, ember.rgb, ring * glow * 0.75);
+    return c;
+}
+
+vec3 aura(vec2 uv) {
+    // Mode 12: character fills from centre outward in a glowing aura, then world spreads
+    float zCh = 1.0 + 0.02 * (1.0 - escena(t));
+    vec4 f = texture(fieldTex, newUv(uv, zCh));
+    float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
+    float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
+
+    float Ti = escena((t - 0.08) / 0.45) * 1.06 - 0.03;
+    vec3 newFg = texture(newTex, newUv(uv, zCh)).rgb;
+    vec3 st = oldAt(uv);
+    float inFill = (1.0 - smoothstep(Ti - 0.03, Ti + 0.03, f.g)) * smoothstep(0.0, 0.08, t);
+    vec3 cIn = mix(st, newFg, inFill);
+
+    float To = escena((t - 0.45) / 0.50) * 1.06 - 0.03;
+    vec3 cOut = mix(st, texture(newTex, newUv(uv, 1.0)).rgb,
+                    1.0 - smoothstep(To - 0.025, To + 0.025, surface(newUv(uv, 1.0))));
+    vec3 c = mix(cOut, cIn, inside);
+
+    float halo = exp(-(1.0 - f.r) * (1.0 - f.r) / 0.04) * (1.0 - inside);
+    float pulse = sin(PI * clamp(t * 1.4, 0.0, 1.0));
+    c += ember.rgb * glow * halo * 0.9 * pulse;
+
+    float srf = surface(newUv(uv, 1.0));
+    float ring = exp(-abs(srf - To) / 0.018) * pulse;
+    c += ember.rgb * glow * ring * 0.4 * (1.0 - inside);
+    return c;
+}
+
+vec3 prism(vec2 uv) {
+    // Mode 13: vertical curtain background + pixel-calibrated chromatic aberration on character
+    float zCh = 1.0 + 0.02 * (1.0 - escena(t));
+    vec4 f = texture(fieldTex, newUv(uv, zCh));
+    float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
+    float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
+
+    float diagBg = uv.x;
+    float Tbg = escena(t / 0.6) * 1.08 - 0.04;
+    float bgBlend = 1.0 - smoothstep(Tbg - 0.01, Tbg + 0.06, diagBg);
+    vec3 oldC = oldAt(uv);
+    vec3 newBg = texture(newTex, newUv(uv, 1.0)).rgb;
+    vec3 bg = mix(oldC, newBg, bgBlend);
+
+    float splitPx = sin(PI * t) * exp(-t * 2.2) * 26.0;
+    vec2 splitUv = vec2(splitPx / max(sw, 1.0), 0.0);
+    float r = texture(newTex, newUv(uv + splitUv, zCh)).r;
+    float g = texture(newTex, newUv(uv, zCh)).g;
+    float b = texture(newTex, newUv(uv - splitUv, zCh)).b;
+    vec3 fgSplit = vec3(r, g, b);
+
+    float arrive = escena(clamp((t - 0.3) / 0.5, 0.0, 1.0));
+    float edge = exp(-abs(sdPx) / max(lineW * 2.0, 1.0)) * sin(PI * arrive) * glow;
+    vec3 fg = mix(fgSplit, fgSplit + ember.rgb * edge * 0.6, edge);
+
+    return mix(bg, fg, inside * arrive);
+}
+
+vec3 eclipse(vec2 uv) {
+    // Mode 14: aspect-invariant curtain replaces background first, then foreground fades in
+    float zCh = 1.0 + 0.02 * (1.0 - escena(t));
+    vec4 f = texture(fieldTex, newUv(uv, zCh));
+    float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
+    float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
+
+    vec2 asp = vec2(sw / max(sh, 1.0), 1.0);
+    vec2 dir = normalize(vec2(1.0, 0.35));
+    float diagBg = dot(uv * asp, dir);
+    float maxDiag = dot(asp, dir);
+    float Tbg = mix(-0.06, maxDiag + 0.06, escena(t / 0.65));
+    float bgBlend = (1.0 - smoothstep(Tbg - 0.015, Tbg + 0.075, diagBg)) * (1.0 - inside);
+    vec3 oldC = oldAt(uv);
+    vec3 newBg = texture(newTex, newUv(uv, 1.0)).rgb;
+    vec3 bg = mix(oldC, newBg, bgBlend);
+
+    float Tfg = escena(clamp((t - 0.55) / 0.45, 0.0, 1.0));
+    vec3 newFg = texture(newTex, newUv(uv, zCh)).rgb;
+    vec3 c = mix(bg, mix(bg, newFg, Tfg), inside);
+
+    float lp = texture(lineTex, newUv(uv, zCh)).r;
+    float pulse = sin(PI * clamp(Tfg * 1.4, 0.0, 1.0)) * glow;
+    float d = abs(sdPx) - lineW * 0.5;
+    float core = clamp(0.5 - d / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
+    if (lp > 0.0) c = mix(c, ember.rgb, core * pulse * 0.8);
+    return c;
+}
+
 void main() {
     vec2 uv = spanRect.xy + qt_TexCoord0 * spanRect.zw;
-    vec3 c = mode < 0.5 ? contagion(uv) : outline(uv);
+    int m = int(floor(mode + 0.5));
+    vec3 c;
+    if      (m == 0)  c = contagion(uv);
+    else if (m == 1)  c = iris(uv);
+    else if (m == 2)  c = curtain(uv);
+    else if (m == 3)  c = mosaic(uv);
+    else if (m == 4)  c = luma_flow(uv);
+    else if (m == 10) c = outline(uv);
+    else if (m == 11) c = parallax(uv);
+    else if (m == 12) c = aura(uv);
+    else if (m == 13) c = prism(uv);
+    else if (m == 14) c = eclipse(uv);
+    else              c = contagion(uv);
     fragColor = vec4(clamp(c, 0.0, 1.0), 1.0) * qt_Opacity;
 }

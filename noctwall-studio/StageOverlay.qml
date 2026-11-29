@@ -206,6 +206,68 @@ Item {
         }
     }
 
+    component CycleRow: Column {
+        id: cRow
+        property string label: ""
+        property string sectionName: "transitions"
+        property string keyName: ""
+        property string defaultVal: "random"
+        property var options: []
+
+        readonly property string currentVal: {
+            const sec = studio.cfg ? studio.cfg[cRow.sectionName] : null
+            const v = (sec && sec[cRow.keyName] !== undefined) ? sec[cRow.keyName] : cRow.defaultVal
+            return v
+        }
+
+        width: parent ? parent.width : 308
+        spacing: 4
+
+        Text {
+            text: cRow.label
+            color: "#9aa3ba"
+            font.pixelSize: 10
+        }
+
+        Flow {
+            width: parent.width
+            spacing: 4
+            Repeater {
+                model: cRow.options
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool active: cRow.currentVal === modelData.key
+                    height: 22
+                    width: pillLabel.implicitWidth + 16
+                    radius: 11
+                    color: active
+                        ? Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.28)
+                        : "#1b1e28"
+                    border.width: 1
+                    border.color: active ? studio.accentCol : Qt.rgba(1, 1, 1, 0.14)
+                    Text {
+                        id: pillLabel
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        color: active ? "#ffffff" : "#9aa3ba"
+                        font.pixelSize: 10
+                        font.weight: active ? Font.DemiBold : Font.Normal
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        preventStealing: true
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            studio.setParam(cRow.sectionName, cRow.keyName, modelData.key)
+                            if (studio.api) studio.api.saveConfig()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Subtle debossed "studio" button stamped into the bottom-right corner of the picker band
     Rectangle {
         id: toggleBtn
@@ -411,6 +473,36 @@ Item {
                 SliderRow { label: "Contagio Duration"; sectionName: "transitions"; keyName: "msContagio"; defaultVal: 1800; minVal: 300; maxVal: 3500; stepSize: 100; suffix: " ms" }
                 SliderRow { label: "Perfil Duration"; sectionName: "transitions"; keyName: "msPerfil"; defaultVal: 2000; minVal: 300; maxVal: 3500; stepSize: 100; suffix: " ms" }
                 SliderRow { label: "Glow Intensity"; sectionName: "transitions"; keyName: "glow"; defaultVal: 0.90; minVal: 0.0; maxVal: 2.0; stepSize: 0.05; decimals: 2 }
+
+                CycleRow {
+                    label: "Foreground Mode"
+                    sectionName: "transitions"
+                    keyName: "fgMode"
+                    defaultVal: "random"
+                    options: [
+                        {key:"random",   label:"Random"},
+                        {key:"perfil",   label:"Perfil"},
+                        {key:"parallax", label:"2.5D Pop"},
+                        {key:"aura",     label:"Aura Wave"},
+                        {key:"prism",    label:"Prism Cut"},
+                        {key:"eclipse",  label:"Studio Veil"}
+                    ]
+                }
+
+                CycleRow {
+                    label: "General Mode"
+                    sectionName: "transitions"
+                    keyName: "genMode"
+                    defaultVal: "random"
+                    options: [
+                        {key:"random",   label:"Random"},
+                        {key:"contagio", label:"Contagio"},
+                        {key:"iris",     label:"Radial Iris"},
+                        {key:"curtain",  label:"Light Sweep"},
+                        {key:"mosaic",   label:"Mosaic"},
+                        {key:"luma",     label:"Luma Flow"}
+                    ]
+                }
 
                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
 
