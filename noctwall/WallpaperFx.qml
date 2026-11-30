@@ -45,6 +45,8 @@ Scope {
     property color ink: "#ffffff"
     property real seed: 0
     property int _activeMode: 0
+    property vector4d _activeParams: Qt.vector4d(0.05, 0.65, 0.025, 0.0)
+    property var modeConfigs: ({})
     property int readyCount: 0
     readonly property int screenCount: screens.instances.length
     readonly property bool active: phase !== "idle"
@@ -68,7 +70,23 @@ Scope {
         watchdog.restart()
     }
 
-    function pickMode() {
+    function modeDefaults(name) {
+        const defs = {
+            contagio: { duration: root.msContagio, p1: 0.05,  p2: 0.65, p3: 0.025 },
+            iris:     { duration: 1700,            p1: 0.012, p2: 0.55, p3: 0.28 },
+            curtain:  { duration: 1700,            p1: 0.35,  p2: 0.60, p3: 0.075 },
+            mosaic:   { duration: 1800,            p1: 28.0,  p2: 0.35, p3: 1.00 },
+            luma:     { duration: 1800,            p1: 0.65,  p2: 0.04, p3: 0.00 },
+            perfil:   { duration: root.msPerfil,   p1: 1.5,   p2: 0.03, p3: 0.75 },
+            parallax: { duration: 2000,            p1: 0.07,  p2: 0.55, p3: 0.75 },
+            aura:     { duration: 2000,            p1: 0.04,  p2: 0.90, p3: 0.02 },
+            prism:    { duration: 1900,            p1: 26.0,  p2: 0.00, p3: 0.60 },
+            eclipse:  { duration: 2100,            p1: 0.35,  p2: 0.55, p3: 0.80 }
+        }
+        return defs[name] || defs.contagio
+    }
+
+    function applyPickedMode() {
         const FG_MODES  = ["perfil", "parallax", "aura", "prism", "eclipse"]
         const GEN_MODES = ["contagio", "iris", "curtain", "mosaic", "luma"]
         const modeNum = {
@@ -89,7 +107,15 @@ Scope {
             } else { name = root.genMode }
             root.lastGenMode = name
         }
-        return modeNum[name] !== undefined ? modeNum[name] : (root.kind === "fg" ? 10 : 0)
+        const d = root.modeDefaults(name)
+        const u = (root.modeConfigs && root.modeConfigs[name]) ? root.modeConfigs[name] : ({})
+        const dur = (u.duration !== undefined) ? Number(u.duration) : d.duration
+        const p1  = (u.p1 !== undefined) ? Number(u.p1) : d.p1
+        const p2  = (u.p2 !== undefined) ? Number(u.p2) : d.p2
+        const p3  = (u.p3 !== undefined) ? Number(u.p3) : d.p3
+        run.duration = Math.max(200, dur)
+        root._activeParams = Qt.vector4d(p1, p2, p3, 0.0)
+        root._activeMode = modeNum[name] !== undefined ? modeNum[name] : (root.kind === "fg" ? 10 : 0)
     }
 
     function screenReady() {
@@ -107,8 +133,7 @@ Scope {
         root.ink = "#ffffff"
         root.seed = Math.random() * 100
         root.phase = "run"
-        run.duration = root.kind === "fg" ? root.msPerfil : root.msContagio
-        root._activeMode = root.pickMode()
+        root.applyPickedMode()
         run.restart()
         if (!root.dry) fadeIn.restart()
     }
@@ -211,8 +236,10 @@ Scope {
     property var transitionsCfg: ({})
     onTransitionsCfgChanged: {
         const tr = root.transitionsCfg
-        if (tr && tr.fgMode  !== undefined) root.fgMode  = tr.fgMode
-        if (tr && tr.genMode !== undefined) root.genMode = tr.genMode
+        if (!tr) return
+        if (tr.fgMode  !== undefined) root.fgMode  = tr.fgMode
+        if (tr.genMode !== undefined) root.genMode = tr.genMode
+        if (tr.modes   !== undefined) root.modeConfigs = tr.modes
     }
 
     readonly property var activeScreens: Quickshell.screens.filter(s => !root.onlyScreen || s.name === root.onlyScreen)
@@ -301,6 +328,7 @@ Scope {
                 property color ember: root.ember
                 property color ink: root.ink
                 property vector4d spanRect: win.calcSpanRect()
+                property vector4d fxParams: root._activeParams
                 fragmentShader: Qt.resolvedUrl("shaders/wallfx.v16.frag.qsb")
             }
         }

@@ -34,6 +34,8 @@ Scope {
             blurEditorPadding: 240,
             editorShiftY: -82,
             glowEnabled: true,
+            glowRadius: 28,
+            glowIntensity: 1.0,
             sideBordersEnabled: true,
             glowPulseMin: 0.65,
             glowPulseMax: 0.96,
@@ -510,7 +512,7 @@ Scope {
                 property real iw: (root.cfg.carousel && root.cfg.carousel.cardWidth) || 720
                 property real ih: (root.cfg.carousel && root.cfg.carousel.cardHeight) || 406
                 property real skew: (root.cfg.carousel && root.cfg.carousel.skew !== undefined) ? root.cfg.carousel.skew : -0.35
-                property real bw: (root.cfg.carousel && root.cfg.carousel.borderWidth) || 3
+                property real bw: (root.cfg.carousel && root.cfg.carousel.borderWidth !== undefined) ? Number(root.cfg.carousel.borderWidth) : 3
                 property real slotW: (root.cfg.carousel && root.cfg.carousel.slotWidth) || 360
                 property real sideBase: (root.cfg.carousel && root.cfg.carousel.sideScale) || 0.56
                 property real persp: (root.cfg.carousel && root.cfg.carousel.perspective !== undefined) ? root.cfg.carousel.perspective : 0.00022
@@ -572,18 +574,20 @@ Scope {
 
                         Rectangle {
                             id: cardGlow
+                            readonly property real glowRange: (root.cfg.carousel && root.cfg.carousel.glowRadius !== undefined) ? Number(root.cfg.carousel.glowRadius) : 28
+                            readonly property real glowPower: (root.cfg.carousel && root.cfg.carousel.glowIntensity !== undefined) ? Number(root.cfg.carousel.glowIntensity) : 1.0
                             anchors.fill: parent
-                            visible: ((root.cfg.carousel && root.cfg.carousel.glowEnabled) !== false) && slot.ad < 0.45
-                            color: Qt.rgba(slot.accentCol.r, slot.accentCol.g, slot.accentCol.b, 0.25)
-                            border.width: 2
+                            visible: ((root.cfg.carousel && root.cfg.carousel.glowEnabled) !== false) && glowPower > 0.01 && slot.ad < 0.45
+                            color: Qt.rgba(slot.accentCol.r, slot.accentCol.g, slot.accentCol.b, Math.min(0.85, 0.25 * glowPower))
+                            border.width: Math.max(1, carousel.bw)
                             border.color: slot.accentCol
-                            opacity: Math.max(0.0, 1.0 - slot.ad * 2.2) * root.glowPulse
+                            opacity: Math.min(1.0, Math.max(0.0, 1.0 - slot.ad * 2.2) * root.glowPulse * glowPower)
                             layer.enabled: visible
                             layer.effect: MultiEffect {
                                 shadowEnabled: true
                                 shadowColor: slot.accentCol
-                                shadowBlur: 1.0
-                                blurMax: 28
+                                shadowBlur: Math.min(1.0, cardGlow.glowRange / 32.0)
+                                blurMax: Math.max(4, Math.round(cardGlow.glowRange))
                                 shadowHorizontalOffset: 0
                                 shadowVerticalOffset: 0
                             }
@@ -591,6 +595,9 @@ Scope {
 
                         Item {
                             id: cardSurface
+                            readonly property bool sideBorders: (root.cfg.carousel && root.cfg.carousel.sideBordersEnabled !== undefined) ? Boolean(root.cfg.carousel.sideBordersEnabled) : true
+                            readonly property real focusFactor: sideBorders ? 1.0 : Math.max(0.0, Math.min(1.0, 1.0 - slot.ad * 1.8))
+                            readonly property real effectiveBw: carousel.bw * (sideBorders ? (slot.ad < 0.25 ? 1.0 : 0.6) : focusFactor)
                             anchors.fill: parent
                             anchors.margins: -3
                             layer.enabled: true
@@ -602,20 +609,18 @@ Scope {
                                 anchors.margins: 3
 
                                 Rectangle {
-                                    readonly property bool sideBorders: (root.cfg.carousel && root.cfg.carousel.sideBordersEnabled !== undefined) ? Boolean(root.cfg.carousel.sideBordersEnabled) : true
-                                    readonly property real focusFactor: sideBorders ? 1.0 : Math.max(0.0, Math.min(1.0, 1.0 - slot.ad * 1.8))
                                     anchors.fill: parent
                                     antialiasing: true
-                                    color: Qt.rgba(0.078, 0.086, 0.106, focusFactor)
-                                    border.width: slot.ad < 0.25 ? 2 : (focusFactor > 0.05 ? 1 : 0)
+                                    color: "transparent"
+                                    border.width: cardSurface.effectiveBw
                                     border.color: slot.ad < 0.45
-                                        ? Qt.rgba(slot.accentCol.r, slot.accentCol.g, slot.accentCol.b, Math.max(sideBorders ? 0.22 : 0.0, 0.95 * (1.0 - slot.ad * 1.6)))
-                                        : (sideBorders ? Qt.rgba(1, 1, 1, 0.22) : "transparent")
+                                        ? Qt.rgba(slot.accentCol.r, slot.accentCol.g, slot.accentCol.b, Math.max(cardSurface.sideBorders ? 0.22 : 0.0, 0.95 * (1.0 - slot.ad * 1.6)))
+                                        : (cardSurface.sideBorders ? Qt.rgba(1, 1, 1, 0.22) : "transparent")
                                 }
                                 Item {
-                                    readonly property bool sideBorders: (root.cfg.carousel && root.cfg.carousel.sideBordersEnabled !== undefined) ? Boolean(root.cfg.carousel.sideBordersEnabled) : true
-                                    readonly property real focusFactor: sideBorders ? 1.0 : Math.max(0.0, Math.min(1.0, 1.0 - slot.ad * 1.8))
-                                    anchors.fill: parent; anchors.margins: carousel.bw * focusFactor; clip: true
+                                    anchors.fill: parent
+                                    anchors.margins: Math.max(0, cardSurface.effectiveBw - 0.5)
+                                    clip: true
                                     Image {
                                         anchors.centerIn: parent
                                         width: carousel.imgW

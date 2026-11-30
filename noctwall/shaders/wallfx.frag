@@ -27,6 +27,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 ember;
     vec4 ink;
     vec4 spanRect;
+    vec4 fxParams;
 };
 layout(binding = 1) uniform sampler2D oldTex;
 layout(binding = 2) uniform sampler2D newTex;
@@ -63,23 +64,30 @@ float arrivalAt(vec2 c) {
 }
 
 vec3 contagion(vec2 uv) {
-    const float LIFE = 0.05;
+    // Mode 0: fxParams = (emberLife, burnGlow, zoomDrift, 0)
+    float lifeW = max(fxParams.x, 0.005);
+    float burnAmt = fxParams.y;
+    float zoomAmt = fxParams.z;
     float energy = sin(PI * t);
-    float T = escena(t) * (1.0 + LIFE + 0.01) - 0.01;
+    float T = escena(t) * (1.0 + lifeW + 0.01) - 0.01;
     float s = surface(uv);
     vec3 hot = mix(ember.rgb, vec3(1.0), 0.18);
     vec3 oldC = oldAt(uv);
-    vec3 newC = texture(newTex, newUv(uv, 1.0 + 0.025 * (1.0 - escena(t)))).rgb;
-    float life = clamp((T - s) / LIFE, 0.0, 1.0);
-    float burn = (1.0 - life) * (1.0 - life) * smoothstep(T + 0.005, T - 0.015, s);
-    newC = mix(newC, hot, burn * 0.65 * glow);
+    vec3 newC = texture(newTex, newUv(uv, 1.0 + zoomAmt * (1.0 - escena(t)))).rgb;
+    float life = clamp((T - s) / lifeW, 0.0, 1.0);
+    float burn = (1.0 - life) * (1.0 - life) * smoothstep(T - 0.015, T + 0.005, s);
+    newC = mix(newC, hot, burn * burnAmt * glow);
     float blend = 1.0 - smoothstep(T - 0.025, T + 0.025, s);
     return mix(oldC, newC, blend) + ember.rgb * 0.22 * glow * energy * exp(-abs(s - T) / 0.012);
 }
 
 vec3 outline(vec2 uv) {
-    float zCh = 1.0 + 0.03 * (1.0 - escena(t));
-    float zBg = 1.0 + 0.015 * (1.0 - escena(t));
+    // Mode 10 (Perfil): fxParams = (contourWidth, subjectZoom, inkOpacity, 0)
+    float cw = max(fxParams.x, 0.2);
+    float zoomAmt = fxParams.y;
+    float inkAlpha = clamp(fxParams.z, 0.0, 1.0);
+    float zCh = 1.0 + zoomAmt * (1.0 - escena(t));
+    float zBg = 1.0 + (zoomAmt * 0.5) * (1.0 - escena(t));
     vec4 f = texture(fieldTex, newUv(uv, zCh));
     float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
     float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
@@ -98,42 +106,49 @@ vec3 outline(vec2 uv) {
     float lp = texture(lineTex, newUv(uv, zCh)).r;
     float fade = 1.0 - escena((t - 0.45) / 0.25);
     if (lp > 0.0 && lp <= drawP && fade > 0.0) {
-        float d = abs(sdPx) - lineW * 0.5;
+        float d = abs(sdPx) - cw * 0.5;
         float core = clamp(0.5 - d / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
-        c = mix(c, ink.rgb, core * 0.75 * fade);
+        c = mix(c, ink.rgb, core * inkAlpha * fade);
     }
     return c;
 }
 
 vec3 iris(vec2 uv) {
-    // Mode 1: aspect-correct radial iris wave from a seeded off-centre point
-    vec2 centre = vec2(0.5) + (vec2(fract(seed * 1.37), fract(seed * 2.91)) - 0.5) * 0.28;
+    // Mode 1: fxParams = (refraction, ringGlow, centreScatter, 0)
+    float refrAmt = fxParams.x;
+    float ringGlow = fxParams.y;
+    float scatter = fxParams.z;
+    vec2 centre = vec2(0.5) + (vec2(fract(seed * 1.37), fract(seed * 2.91)) - 0.5) * scatter;
     vec2 asp = vec2(sw / max(sh, 1.0), 1.0);
     vec2 d = (uv - centre) * asp;
     float dist = length(d);
     float maxDist = length(max(centre, 1.0 - centre) * asp);
     float T = mix(-0.05, maxDist + 0.05, escena(t));
     float front = 1.0 - smoothstep(T - 0.015, T + 0.04, dist);
-    vec2 refr = (normalize(d + vec2(1e-5)) / asp) * sin(PI * clamp((dist - T) / 0.06 + 0.5, 0.0, 1.0)) * 0.012;
+    vec2 refr = (normalize(d + vec2(1e-5)) / asp) * sin(PI * clamp((dist - T) / 0.06 + 0.5, 0.0, 1.0)) * refrAmt;
     vec3 oldC = oldAt(uv + refr * (1.0 - front));
     vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
     float gEdge = exp(-abs(dist - T) / 0.022) * sin(PI * t);
-    return mix(oldC, newC, front) + ember.rgb * glow * gEdge * 0.55;
+    return mix(oldC, newC, front) + ember.rgb * glow * gEdge * ringGlow;
 }
 
 vec3 curtain(vec2 uv) {
-    // Mode 2: aspect-invariant diagonal light-sweep curtain
+    // Mode 2: fxParams = (sweepAngleY, beamGlow, edgeSoftness, 0)
+    float angleY = fxParams.x;
+    float beamGlow = fxParams.y;
+    float soft = max(fxParams.z, 0.005);
     vec2 asp = vec2(sw / max(sh, 1.0), 1.0);
-    vec2 dir = normalize(vec2(1.0, 0.35));
+    vec2 dir = normalize(vec2(1.0, angleY));
     float diag = dot(uv * asp, dir);
-    float maxDiag = dot(asp, dir);
-    float T = mix(-0.06, maxDiag + 0.06, escena(t));
-    float edge = 1.0 - smoothstep(T - 0.015, T + 0.075, diag);
-    float gEdge = exp(-abs(diag - T) / 0.03) * sin(PI * t);
+    float minDiag = min(0.0, asp.y * dir.y);
+    float maxDiag = asp.x * dir.x + max(0.0, asp.y * dir.y);
+    float T = mix(minDiag - soft - 0.02, maxDiag + soft + 0.02, escena(t));
+    float edge = 1.0 - smoothstep(T - soft * 0.25, T + soft, diag);
+    float gEdge = exp(-abs(diag - T) / max(soft * 0.45, 0.01)) * sin(PI * t);
     vec3 oldC = oldAt(uv);
     vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
     vec3 c = mix(oldC, newC, edge);
-    c += ember.rgb * glow * gEdge * 0.6;
+    c += ember.rgb * glow * gEdge * beamGlow;
     c = mix(c, ink.rgb * luma(c), (1.0 - edge) * 0.12);
     return c;
 }
@@ -141,32 +156,42 @@ vec3 curtain(vec2 uv) {
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + seed * 7.31) * 43758.5453); }
 
 vec3 mosaic(vec2 uv) {
-    // Mode 3: square pixel-sized tiled mosaic
-    vec2 cells = floor(vec2(sw, sh) / 28.0);
+    // Mode 3: fxParams = (tileSizePx, sweepBias, tileFlash, 0)
+    float tilePx = max(fxParams.x, 4.0);
+    float sweepBias = clamp(fxParams.y, 0.0, 1.0);
+    float flashAmt = fxParams.z;
+    vec2 cells = max(floor(vec2(sw, sh) / tilePx), vec2(1.0));
     vec2 gid = floor(uv * cells);
-    float cellT = hash2(gid) * 0.65 + (gid.x / max(cells.x - 1.0, 1.0)) * 0.35;
+    float cellT = hash2(gid) * (1.0 - sweepBias) + (gid.x / max(cells.x - 1.0, 1.0)) * sweepBias;
     float T = escena(t) * 1.04 - 0.02;
     float on = smoothstep(cellT - 0.01, cellT + 0.01, T);
     vec3 oldC = oldAt(uv);
     vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
     float flash = exp(-(T - cellT) * (T - cellT) / 0.0012) * sin(PI * t) * on;
-    return mix(oldC, mix(newC, newC + ember.rgb * glow * flash, flash), on);
+    return mix(oldC, mix(newC, newC + ember.rgb * glow * flash * flashAmt, flash), on);
 }
 
 vec3 luma_flow(vec2 uv) {
-    // Mode 4: luminance-driven transition blended with the outside surface wave
+    // Mode 4: fxParams = (lumaWeight, blendSoftness, shadowPriority, 0)
+    float lumaW = clamp(fxParams.x, 0.0, 1.0);
+    float soft = max(fxParams.y, 0.005);
+    float shadowFirst = clamp(fxParams.z, 0.0, 1.0);
     vec3 newC = texture(newTex, newUv(uv, 1.0)).rgb;
     float s = surface(uv);
-    float threshold = (1.0 - luma(newC)) * 0.65 + s * 0.35;
-    float T = escena(t) * 1.10 - 0.05;
-    float blend = smoothstep(threshold - 0.04, threshold + 0.04, T);
+    float lVal = mix(1.0 - luma(newC), luma(newC), shadowFirst);
+    float threshold = lVal * lumaW + s * (1.0 - lumaW);
+    float T = escena(t) * (1.0 + soft * 2.5) - soft * 1.25;
+    float blend = smoothstep(threshold - soft, threshold + soft, T);
     vec3 oldC = oldAt(uv);
     return mix(oldC, newC, blend);
 }
 
 vec3 parallax(vec2 uv) {
-    // Mode 11: 2.5D pop — background recedes, character zooms in
-    float zCh = mix(1.07, 1.0, escena(t));
+    // Mode 11: fxParams = (popScale, dropShadow, rimGlow, 0)
+    float popScale = fxParams.x;
+    float shadowAmt = clamp(fxParams.y, 0.0, 1.0);
+    float rimGlow = fxParams.z;
+    float zCh = mix(1.0 + popScale, 1.0, escena(t));
     float zBg = 1.0 + 0.04 * (1.0 - escena(t));
     vec4 f = texture(fieldTex, newUv(uv, zCh));
     float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
@@ -180,7 +205,7 @@ vec3 parallax(vec2 uv) {
     vec3 bg = mix(st, bgNew, bgBlend);
 
     float fgReveal = inside * smoothstep(0.0, 0.35, t);
-    float shadow = (1.0 - smoothstep(0.0, 1.0, f.r)) * (1.0 - inside) * 0.55 * escena(t);
+    float shadow = (1.0 - smoothstep(0.0, 1.0, f.r)) * (1.0 - inside) * shadowAmt * escena(t);
     bg = mix(bg, ink.rgb, shadow);
 
     vec3 fgNew = texture(newTex, newUv(uv, zCh)).rgb;
@@ -188,13 +213,16 @@ vec3 parallax(vec2 uv) {
 
     float arrive = escena(clamp((t - 0.35) / 0.45, 0.0, 1.0));
     float ring = exp(-abs(sdPx) / max(lineW * 2.0, 1.0)) * sin(PI * arrive);
-    c = mix(c, ember.rgb, ring * glow * 0.75);
+    c = mix(c, ember.rgb, ring * glow * rimGlow);
     return c;
 }
 
 vec3 aura(vec2 uv) {
-    // Mode 12: character fills from centre outward in a glowing aura, then world spreads
-    float zCh = 1.0 + 0.02 * (1.0 - escena(t));
+    // Mode 12: fxParams = (haloWidth, auraIntensity, subjectZoom, 0)
+    float haloW = max(fxParams.x, 0.005);
+    float auraPow = fxParams.y;
+    float zoomAmt = fxParams.z;
+    float zCh = 1.0 + zoomAmt * (1.0 - escena(t));
     vec4 f = texture(fieldTex, newUv(uv, zCh));
     float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
     float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
@@ -210,31 +238,38 @@ vec3 aura(vec2 uv) {
                     1.0 - smoothstep(To - 0.025, To + 0.025, surface(newUv(uv, 1.0))));
     vec3 c = mix(cOut, cIn, inside);
 
-    float halo = exp(-(1.0 - f.r) * (1.0 - f.r) / 0.04) * (1.0 - inside);
+    float halo = exp(-(1.0 - f.r) * (1.0 - f.r) / haloW) * (1.0 - inside);
     float pulse = sin(PI * clamp(t * 1.4, 0.0, 1.0));
-    c += ember.rgb * glow * halo * 0.9 * pulse;
+    c += ember.rgb * glow * halo * auraPow * pulse;
 
     float srf = surface(newUv(uv, 1.0));
     float ring = exp(-abs(srf - To) / 0.018) * pulse;
-    c += ember.rgb * glow * ring * 0.4 * (1.0 - inside);
+    c += ember.rgb * glow * ring * (auraPow * 0.45) * (1.0 - inside);
     return c;
 }
 
 vec3 prism(vec2 uv) {
-    // Mode 13: vertical curtain background + pixel-calibrated chromatic aberration on character
+    // Mode 13: fxParams = (rgbSplitPx, curtainAngleY, edgeFlash, 0)
+    float splitMaxPx = fxParams.x;
+    float angleY = fxParams.y;
+    float flashAmt = fxParams.z;
     float zCh = 1.0 + 0.02 * (1.0 - escena(t));
     vec4 f = texture(fieldTex, newUv(uv, zCh));
     float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
     float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
 
-    float diagBg = uv.x;
-    float Tbg = escena(t / 0.6) * 1.08 - 0.04;
-    float bgBlend = 1.0 - smoothstep(Tbg - 0.01, Tbg + 0.06, diagBg);
+    vec2 asp = vec2(sw / max(sh, 1.0), 1.0);
+    vec2 dir = normalize(vec2(1.0, angleY));
+    float diagBg = dot(uv * asp, dir);
+    float minDiag = min(0.0, asp.y * dir.y);
+    float maxDiag = asp.x * dir.x + max(0.0, asp.y * dir.y);
+    float Tbg = mix(minDiag - 0.08, maxDiag + 0.08, escena(t / 0.6));
+    float bgBlend = 1.0 - smoothstep(Tbg - 0.015, Tbg + 0.075, diagBg);
     vec3 oldC = oldAt(uv);
     vec3 newBg = texture(newTex, newUv(uv, 1.0)).rgb;
     vec3 bg = mix(oldC, newBg, bgBlend);
 
-    float splitPx = sin(PI * t) * exp(-t * 2.2) * 26.0;
+    float splitPx = sin(PI * t) * exp(-t * 2.2) * splitMaxPx;
     vec2 splitUv = vec2(splitPx / max(sw, 1.0), 0.0);
     float r = texture(newTex, newUv(uv + splitUv, zCh)).r;
     float g = texture(newTex, newUv(uv, zCh)).g;
@@ -243,29 +278,33 @@ vec3 prism(vec2 uv) {
 
     float arrive = escena(clamp((t - 0.3) / 0.5, 0.0, 1.0));
     float edge = exp(-abs(sdPx) / max(lineW * 2.0, 1.0)) * sin(PI * arrive) * glow;
-    vec3 fg = mix(fgSplit, fgSplit + ember.rgb * edge * 0.6, edge);
+    vec3 fg = mix(fgSplit, fgSplit + ember.rgb * edge * flashAmt, edge);
 
     return mix(bg, fg, inside * arrive);
 }
 
 vec3 eclipse(vec2 uv) {
-    // Mode 14: aspect-invariant curtain replaces background first, then foreground fades in
+    // Mode 14: fxParams = (veilAngleY, revealDelay, outlinePulse, 0)
+    float angleY = fxParams.x;
+    float delay = clamp(fxParams.y, 0.05, 0.85);
+    float pulseAmt = fxParams.z;
     float zCh = 1.0 + 0.02 * (1.0 - escena(t));
     vec4 f = texture(fieldTex, newUv(uv, zCh));
     float sdPx = (f.b * 2.0 - 1.0) * sdRange * sw * zCh / (fw * cropNew.z);
     float inside = clamp(0.5 - sdPx / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
 
     vec2 asp = vec2(sw / max(sh, 1.0), 1.0);
-    vec2 dir = normalize(vec2(1.0, 0.35));
+    vec2 dir = normalize(vec2(1.0, angleY));
     float diagBg = dot(uv * asp, dir);
-    float maxDiag = dot(asp, dir);
-    float Tbg = mix(-0.06, maxDiag + 0.06, escena(t / 0.65));
+    float minDiag = min(0.0, asp.y * dir.y);
+    float maxDiag = asp.x * dir.x + max(0.0, asp.y * dir.y);
+    float Tbg = mix(minDiag - 0.08, maxDiag + 0.08, escena(t / 0.65));
     float bgBlend = (1.0 - smoothstep(Tbg - 0.015, Tbg + 0.075, diagBg)) * (1.0 - inside);
     vec3 oldC = oldAt(uv);
     vec3 newBg = texture(newTex, newUv(uv, 1.0)).rgb;
     vec3 bg = mix(oldC, newBg, bgBlend);
 
-    float Tfg = escena(clamp((t - 0.55) / 0.45, 0.0, 1.0));
+    float Tfg = escena(clamp((t - delay) / max(1.0 - delay, 0.05), 0.0, 1.0));
     vec3 newFg = texture(newTex, newUv(uv, zCh)).rgb;
     vec3 c = mix(bg, mix(bg, newFg, Tfg), inside);
 
@@ -273,7 +312,7 @@ vec3 eclipse(vec2 uv) {
     float pulse = sin(PI * clamp(Tfg * 1.4, 0.0, 1.0)) * glow;
     float d = abs(sdPx) - lineW * 0.5;
     float core = clamp(0.5 - d / max(fwidth(sdPx), 1e-3), 0.0, 1.0);
-    if (lp > 0.0) c = mix(c, ember.rgb, core * pulse * 0.8);
+    if (lp > 0.0) c = mix(c, ember.rgb, core * pulse * pulseAmt);
     return c;
 }
 

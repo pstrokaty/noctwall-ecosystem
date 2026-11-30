@@ -28,6 +28,38 @@ Item {
     onIsOpenChanged: if (!isOpen) sliderDragging = false
     property string actionFeedback: ""
 
+    readonly property string activeFgMode: (studio.trn && studio.trn.fgMode) ? studio.trn.fgMode : "random"
+    readonly property string activeGenMode: (studio.trn && studio.trn.genMode) ? studio.trn.genMode : "random"
+    readonly property var modeMeta: ({
+        perfil:   { title: "Perfil",      duration: 2000, p1: { label: "Contour Width",  def: 1.5,   min: 0.5,   max: 6.0,   step: 0.1,   dec: 1, suf: " px" }, p2: { label: "Subject Zoom",    def: 0.03,  min: 0.0,   max: 0.15,  step: 0.005, dec: 3, suf: "" }, p3: { label: "Ink Opacity",     def: 0.75, min: 0.0,  max: 1.0,  step: 0.05, dec: 2, suf: "" } },
+        parallax: { title: "2.5D Pop",    duration: 2000, p1: { label: "Pop Zoom Scale", def: 0.07,  min: 0.0,   max: 0.25,  step: 0.01,  dec: 2, suf: "" },    p2: { label: "Drop Shadow",     def: 0.55,  min: 0.0,   max: 1.0,   step: 0.05,  dec: 2, suf: "" }, p3: { label: "Rim Glow",        def: 0.75, min: 0.0,  max: 2.0,  step: 0.05, dec: 2, suf: "" } },
+        aura:     { title: "Aura Wave",   duration: 2000, p1: { label: "Aura Spread",    def: 0.04,  min: 0.01,  max: 0.25,  step: 0.01,  dec: 2, suf: "" },    p2: { label: "Aura Intensity",  def: 0.90,  min: 0.0,   max: 2.5,   step: 0.05,  dec: 2, suf: "" }, p3: { label: "Subject Zoom",    def: 0.02, min: 0.0,  max: 0.15, step: 0.005,dec: 3, suf: "" } },
+        prism:    { title: "Prism Cut",   duration: 1900, p1: { label: "RGB Split",      def: 26.0,  min: 0.0,   max: 120.0, step: 2.0,   dec: 0, suf: " px" }, p2: { label: "Curtain Tilt",    def: 0.00,  min: -1.0,  max: 1.0,   step: 0.05,  dec: 2, suf: "" }, p3: { label: "Edge Flash",      def: 0.60, min: 0.0,  max: 2.0,  step: 0.05, dec: 2, suf: "" } },
+        eclipse:  { title: "Studio Veil", duration: 2100, p1: { label: "Veil Angle",     def: 0.35,  min: -1.0,  max: 1.0,   step: 0.05,  dec: 2, suf: "" },    p2: { label: "Reveal Delay",    def: 0.55,  min: 0.15,  max: 0.80,  step: 0.05,  dec: 2, suf: "" }, p3: { label: "Outline Pulse",   def: 0.80, min: 0.0,  max: 2.0,  step: 0.05, dec: 2, suf: "" } },
+        contagio: { title: "Contagio",    duration: 1800, p1: { label: "Ember Trail",    def: 0.05,  min: 0.01,  max: 0.20,  step: 0.01,  dec: 2, suf: "" },    p2: { label: "Burn Glow",       def: 0.65,  min: 0.0,   max: 2.0,   step: 0.05,  dec: 2, suf: "" }, p3: { label: "Zoom Drift",      def: 0.025,min: 0.0,  max: 0.12, step: 0.005,dec: 3, suf: "" } },
+        iris:     { title: "Radial Iris", duration: 1700, p1: { label: "Refraction",     def: 0.012, min: 0.0,   max: 0.060, step: 0.002, dec: 3, suf: "" },    p2: { label: "Wave Ring Glow",  def: 0.55,  min: 0.0,   max: 2.0,   step: 0.05,  dec: 2, suf: "" }, p3: { label: "Centre Scatter",  def: 0.28, min: 0.0,  max: 0.50, step: 0.02, dec: 2, suf: "" } },
+        curtain:  { title: "Light Sweep", duration: 1700, p1: { label: "Sweep Angle",    def: 0.35,  min: -1.0,  max: 1.0,   step: 0.05,  dec: 2, suf: "" },    p2: { label: "Beam Glow",       def: 0.60,  min: 0.0,   max: 2.0,   step: 0.05,  dec: 2, suf: "" }, p3: { label: "Edge Softness",   def: 0.075,min: 0.01, max: 0.25, step: 0.01, dec: 3, suf: "" } },
+        mosaic:   { title: "Mosaic",      duration: 1800, p1: { label: "Tile Size",      def: 28.0,  min: 8.0,   max: 120.0, step: 2.0,   dec: 0, suf: " px" }, p2: { label: "Horizontal Sweep",def: 0.35,  min: 0.0,   max: 1.0,   step: 0.05,  dec: 2, suf: "" }, p3: { label: "Tile Flash",      def: 1.00, min: 0.0,  max: 2.5,  step: 0.05, dec: 2, suf: "" } },
+        luma:     { title: "Luma Flow",   duration: 1800, p1: { label: "Luma Weight",    def: 0.65,  min: 0.0,   max: 1.0,   step: 0.05,  dec: 2, suf: "" },    p2: { label: "Edge Softness",   def: 0.04,  min: 0.01,  max: 0.25,  step: 0.01,  dec: 2, suf: "" }, p3: { label: "Shadow Priority", def: 0.00, min: 0.0,  max: 1.0,  step: 0.05, dec: 2, suf: "" } }
+    })
+
+    function setModeParam(modeKey, paramKey, val) {
+        if (!studio.api) return
+        let modes = (studio.trn && studio.trn.modes) ? JSON.parse(JSON.stringify(studio.trn.modes)) : {}
+        if (!modes[modeKey]) modes[modeKey] = {}
+        modes[modeKey][paramKey] = val
+        studio.api.updateConfigSection("transitions", { modes: modes })
+    }
+
+    function resetModeParams(modeKey) {
+        if (!studio.api) return
+        const m = studio.modeMeta[modeKey]
+        if (!m) return
+        let modes = (studio.trn && studio.trn.modes) ? JSON.parse(JSON.stringify(studio.trn.modes)) : {}
+        modes[modeKey] = { duration: m.duration, p1: m.p1.def, p2: m.p2.def, p3: m.p3.def }
+        studio.api.updateConfigSection("transitions", { modes: modes })
+    }
+
     function setParam(section, key, val) {
         if (!studio.api) return
         let patch = {}
@@ -268,6 +300,167 @@ Item {
         }
     }
 
+    component ModeTunerCard: Rectangle {
+        id: mtCard
+        property string modeKey: "random"
+        readonly property var meta: studio.modeMeta[mtCard.modeKey] || null
+        readonly property var sliderSpecs: mtCard.meta ? [
+            { key: "duration", label: "Duration",          def: mtCard.meta.duration, min: 300,              max: 4000,             step: 100,               dec: 0,                suf: " ms" },
+            { key: "p1",       label: mtCard.meta.p1.label, def: mtCard.meta.p1.def,   min: mtCard.meta.p1.min, max: mtCard.meta.p1.max, step: mtCard.meta.p1.step, dec: mtCard.meta.p1.dec, suf: mtCard.meta.p1.suf },
+            { key: "p2",       label: mtCard.meta.p2.label, def: mtCard.meta.p2.def,   min: mtCard.meta.p2.min, max: mtCard.meta.p2.max, step: mtCard.meta.p2.step, dec: mtCard.meta.p2.dec, suf: mtCard.meta.p2.suf },
+            { key: "p3",       label: mtCard.meta.p3.label, def: mtCard.meta.p3.def,   min: mtCard.meta.p3.min, max: mtCard.meta.p3.max, step: mtCard.meta.p3.step, dec: mtCard.meta.p3.dec, suf: mtCard.meta.p3.suf }
+        ] : []
+
+        width: parent ? parent.width : 308
+        radius: 10
+        color: "#171a24"
+        border.width: 1
+        border.color: mtCard.meta ? Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.32) : Qt.rgba(1, 1, 1, 0.08)
+        implicitHeight: mtCol.implicitHeight + 16
+
+        Column {
+            id: mtCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 10
+            spacing: 7
+
+            Text {
+                visible: !mtCard.meta
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Random rotates all 5 modes using each effect" + String.fromCharCode(39) + "s saved parameters."
+                color: "#7e879c"
+                font.pixelSize: 10
+            }
+
+            Row {
+                visible: Boolean(mtCard.meta)
+                width: parent.width
+                Text {
+                    width: parent.width - resetPill.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: mtCard.meta ? (mtCard.meta.title + " Parameters") : ""
+                    color: studio.accentCol
+                    font.pixelSize: 10
+                    font.weight: Font.Bold
+                }
+                Rectangle {
+                    id: resetPill
+                    width: 44
+                    height: 18
+                    radius: 9
+                    color: "#222634"
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.14)
+                    Text {
+                        anchors.centerIn: parent
+                        text: "Reset"
+                        color: "#9aa3ba"
+                        font.pixelSize: 9
+                        font.weight: Font.DemiBold
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        preventStealing: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: studio.resetModeParams(mtCard.modeKey)
+                    }
+                }
+            }
+
+            Repeater {
+                model: mtCard.sliderSpecs
+                delegate: Column {
+                    id: msRow
+                    required property var modelData
+                    readonly property real currentVal: {
+                        const modes = (studio.trn && studio.trn.modes) ? studio.trn.modes : null
+                        const mObj = (modes && modes[mtCard.modeKey]) ? modes[mtCard.modeKey] : null
+                        const v = (mObj && mObj[msRow.modelData.key] !== undefined) ? Number(mObj[msRow.modelData.key]) : Number(msRow.modelData.def)
+                        return isNaN(v) ? Number(msRow.modelData.def) : v
+                    }
+                    readonly property real ratio: Math.max(0, Math.min(1, (msRow.currentVal - msRow.modelData.min) / Math.max(0.000001, msRow.modelData.max - msRow.modelData.min)))
+
+                    width: mtCol.width
+                    spacing: 4
+
+                    Row {
+                        width: parent.width
+                        Text {
+                            width: parent.width - mValTxt.implicitWidth
+                            text: msRow.modelData.label
+                            color: "#cfd5e6"
+                            font.pixelSize: 10
+                        }
+                        Text {
+                            id: mValTxt
+                            text: msRow.currentVal.toFixed(msRow.modelData.dec) + msRow.modelData.suf
+                            color: "#ffffff"
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    Item {
+                        id: mTrack
+                        width: parent.width
+                        height: 16
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            height: 4
+                            radius: 2
+                            color: "#262a36"
+
+                            Rectangle {
+                                width: mKnob.x + mKnob.width / 2
+                                height: parent.height
+                                radius: 2
+                                color: studio.accentCol
+                            }
+                        }
+
+                        Rectangle {
+                            id: mKnob
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 12
+                            height: 12
+                            radius: 6
+                            color: "#ffffff"
+                            border.width: 2
+                            border.color: studio.accentCol
+                            x: msRow.ratio * Math.max(1, mTrack.width - width)
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.topMargin: -5
+                            anchors.bottomMargin: -4
+                            preventStealing: true
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            function applyMouse(mx) {
+                                const usable = Math.max(1, mTrack.width - mKnob.width)
+                                const r = Math.max(0, Math.min(1, (mx - mKnob.width / 2) / usable))
+                                const raw = msRow.modelData.min + r * (msRow.modelData.max - msRow.modelData.min)
+                                const stepped = Math.round(raw / msRow.modelData.step) * msRow.modelData.step
+                                const clamped = Math.max(msRow.modelData.min, Math.min(msRow.modelData.max, Number(stepped.toFixed(msRow.modelData.dec))))
+                                studio.setModeParam(mtCard.modeKey, msRow.modelData.key, clamped)
+                            }
+                            onPressed: (mouse) => { studio.sliderDragging = true; applyMouse(mouse.x) }
+                            onPositionChanged: (mouse) => { if (pressed) applyMouse(mouse.x) }
+                            onReleased: studio.sliderDragging = false
+                            onCanceled: studio.sliderDragging = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Subtle debossed "studio" button stamped into the bottom-right corner of the picker band
     Rectangle {
         id: toggleBtn
@@ -451,14 +644,8 @@ Item {
                 SliderRow { label: "Slot Spacing"; sectionName: "carousel"; keyName: "slotWidth"; defaultVal: 360; minVal: 180; maxVal: 560; stepSize: 10; suffix: " px" }
                 SliderRow { label: "Side Scale"; sectionName: "carousel"; keyName: "sideScale"; defaultVal: 0.56; minVal: 0.30; maxVal: 0.90; stepSize: 0.02; decimals: 2 }
                 SliderRow { label: "3D Perspective"; sectionName: "carousel"; keyName: "perspective"; defaultVal: 0.00022; minVal: 0.0; maxVal: 0.00080; stepSize: 0.00002; decimals: 5 }
-                SliderRow { label: "Border Width"; sectionName: "carousel"; keyName: "borderWidth"; defaultVal: 3; minVal: 0; maxVal: 8; stepSize: 1; suffix: " px" }
-                SliderRow { label: "Backdrop Blur"; sectionName: "carousel"; keyName: "blurPadding"; defaultVal: 96; minVal: 24; maxVal: 220; stepSize: 4; suffix: " px" }
-
-                ToggleRow {
-                    label: "Ambient Card Glow"
-                    checked: (studio.car && studio.car.glowEnabled !== undefined) ? Boolean(studio.car.glowEnabled) : true
-                    onToggled: studio.setParam("carousel", "glowEnabled", !((studio.car && studio.car.glowEnabled !== undefined) ? Boolean(studio.car.glowEnabled) : true))
-                }
+                SliderRow { label: "Border Width"; sectionName: "carousel"; keyName: "borderWidth"; defaultVal: 3; minVal: 0; maxVal: 10; stepSize: 1; suffix: " px" }
+                SliderRow { label: "Backdrop Height"; sectionName: "carousel"; keyName: "blurPadding"; defaultVal: 96; minVal: 24; maxVal: 260; stepSize: 4; suffix: " px" }
 
                 ToggleRow {
                     label: "Side Card Borders"
@@ -468,11 +655,22 @@ Item {
 
                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
 
-                SectionHeader { text: "TRANSITIONS & GLOW" }
+                SectionHeader { text: "CARD GLOW" }
 
-                SliderRow { label: "Contagio Duration"; sectionName: "transitions"; keyName: "msContagio"; defaultVal: 1800; minVal: 300; maxVal: 3500; stepSize: 100; suffix: " ms" }
-                SliderRow { label: "Perfil Duration"; sectionName: "transitions"; keyName: "msPerfil"; defaultVal: 2000; minVal: 300; maxVal: 3500; stepSize: 100; suffix: " ms" }
-                SliderRow { label: "Glow Intensity"; sectionName: "transitions"; keyName: "glow"; defaultVal: 0.90; minVal: 0.0; maxVal: 2.0; stepSize: 0.05; decimals: 2 }
+                ToggleRow {
+                    label: "Ambient Card Glow"
+                    checked: (studio.car && studio.car.glowEnabled !== undefined) ? Boolean(studio.car.glowEnabled) : true
+                    onToggled: studio.setParam("carousel", "glowEnabled", !((studio.car && studio.car.glowEnabled !== undefined) ? Boolean(studio.car.glowEnabled) : true))
+                }
+
+                SliderRow { label: "Glow Range"; sectionName: "carousel"; keyName: "glowRadius"; defaultVal: 28; minVal: 0; maxVal: 64; stepSize: 2; suffix: " px" }
+                SliderRow { label: "Glow Intensity"; sectionName: "carousel"; keyName: "glowIntensity"; defaultVal: 1.00; minVal: 0.0; maxVal: 2.0; stepSize: 0.05; decimals: 2 }
+
+                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
+
+                SectionHeader { text: "WALLPAPER TRANSITIONS" }
+
+                SliderRow { label: "Shader Edge Glow"; sectionName: "transitions"; keyName: "glow"; defaultVal: 0.90; minVal: 0.0; maxVal: 2.0; stepSize: 0.05; decimals: 2 }
 
                 CycleRow {
                     label: "Foreground Mode"
@@ -489,6 +687,8 @@ Item {
                     ]
                 }
 
+                ModeTunerCard { modeKey: studio.activeFgMode }
+
                 CycleRow {
                     label: "General Mode"
                     sectionName: "transitions"
@@ -503,6 +703,8 @@ Item {
                         {key:"luma",     label:"Luma Flow"}
                     ]
                 }
+
+                ModeTunerCard { modeKey: studio.activeGenMode }
 
                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
 
