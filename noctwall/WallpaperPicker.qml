@@ -17,7 +17,7 @@ Scope {
     property var cfg: ({
         paths: {
             wallpapersDir: "~/Pictures/Wallpapers",
-            randomSubdir: "UltraDual",
+            randomSubdir: "",
             thumbsDir: "~/.cache/noctwall/thumbs",
             cacheDir: "~/.cache/noctwall"
         },
@@ -276,7 +276,7 @@ Scope {
 
     Process {
         id: warmProc
-        command: [root.rootDir + "/bin/noctwall-fx", "warm", root.wallsDir + "/" + ((root.cfg.paths && root.cfg.paths.randomSubdir) || "UltraDual")]
+        command: [root.rootDir + "/bin/noctwall-fx", "warm", root.wallsDir + (((root.cfg.paths && root.cfg.paths.randomSubdir) || "") ? "/" + root.cfg.paths.randomSubdir : "")]
     }
     function warmTransitions() { if (!warmProc.running) warmProc.running = true }
 
@@ -321,8 +321,8 @@ Scope {
                 }
                 return "carousel-random"
             }
-            const sub = (root.cfg.paths && root.cfg.paths.randomSubdir) || "UltraDual"
-            Quickshell.execDetached(["bash", root.rootDir + "/scripts/random-wallpaper.sh", root.wallsDir + "/" + sub])
+            const sub = (root.cfg.paths && root.cfg.paths.randomSubdir) || ""
+            Quickshell.execDetached(["bash", root.rootDir + "/scripts/random-wallpaper.sh", sub ? root.wallsDir + "/" + sub : root.wallsDir])
             return "applied-random"
         }
         function reload(): string {
