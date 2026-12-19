@@ -767,7 +767,7 @@ Item {
                         font.pixelSize: 11
                         clip: true
                         selectByMouse: true
-                        text: (studio.pth && studio.pth.randomSubdir) ? studio.pth.randomSubdir : "UltraDual"
+                        text: (studio.pth && studio.pth.randomSubdir) ? studio.pth.randomSubdir : ""
                         onEditingFinished: {
                             studio.setParam("paths", "randomSubdir", text)
                             if (studio.api) studio.api.refocusStage()

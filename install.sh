@@ -10,6 +10,11 @@ for arg in "$@"; do
             echo "  --with-ai   Also install local BiRefNet dependencies (rembg, onnxruntime, opencv) for perfil outline transitions"
             exit 0
             ;;
+        *)
+            echo "Unknown argument: $arg" >&2
+            echo "Usage: ./install.sh [--with-ai]" >&2
+            exit 2
+            ;;
     esac
 done
 
@@ -26,6 +31,11 @@ DEFAULT_WALLS="$PICTURES_DIR/Wallpapers"
 echo "[1/5] Linking NoctWall core and plugins..."
 mkdir -p "$CONFIG_DIR" "$LOCAL_BIN" "$SYSTEMD_USER_DIR" "$DEFAULT_WALLS"
 
+if [ -e "$CONFIG_DIR/noctwall" ] && [ ! -L "$CONFIG_DIR/noctwall" ]; then
+    echo "Refusing to replace existing non-symlink: $CONFIG_DIR/noctwall" >&2
+    echo "Move it aside first, then re-run ./install.sh" >&2
+    exit 1
+fi
 ln -sfn "$REPO_DIR/noctwall" "$CONFIG_DIR/noctwall"
 ln -sfn "../../noctwall-openrgb" "$REPO_DIR/noctwall/plugins/noctwall-openrgb"
 ln -sfn "../../noctwall-studio" "$REPO_DIR/noctwall/plugins/noctwall-studio"
@@ -45,7 +55,16 @@ if [ ! -f "$REPO_DIR/noctwall/config.json" ]; then
         "$HOME"/*) REL_WALLS="~${DEFAULT_WALLS#$HOME}" ;;
         *) REL_WALLS="$DEFAULT_WALLS" ;;
     esac
-    sed "s|"~/Pictures/Wallpapers"|"$REL_WALLS"|" "$REPO_DIR/noctwall/config.default.json" > "$REPO_DIR/noctwall/config.json"
+    REL_WALLS="$REL_WALLS" python3 -c '
+import json, os, sys
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, encoding="utf-8") as f:
+    cfg = json.load(f)
+cfg.setdefault("paths", {})["wallpapersDir"] = os.environ["REL_WALLS"]
+with open(dst, "w", encoding="utf-8") as f:
+    json.dump(cfg, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+' "$REPO_DIR/noctwall/config.default.json" "$REPO_DIR/noctwall/config.json"
 fi
 
 echo "[3/5] Setting up Python virtual environment..."
