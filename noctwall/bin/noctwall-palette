@@ -46,8 +46,8 @@ MATUGEN_SCHEMES = ("scheme-tonal-spot", "scheme-vibrant", "scheme-expressive",
 NOCTALIA_SCHEMES = ("previous", "vibrant", "faithful", "soft", "muted",
                     "dysfunctional", "m3-tonal-spot", "m3-content",
                     "m3-fruit-salad", "m3-rainbow", "m3-monochrome")
-PYWAL_BACKENDS = ("wal", "colorthief", "colorz", "haishoku", "schemer2",
-                  "random")
+PYWAL_BACKENDS = ("wal", "colorthief", "fast_colorthief", "modern_colorthief",
+                  "okthief", "colorz", "haishoku", "schemer2", "random")
 WALLUST_PALETTES = ("auto", "dark16", "darkcomp16", "ansidark16",
                     "harddark16", "harddarkcomp16", "softdark16",
                     "softdarkcomp16", "light16", "lightcomp16",

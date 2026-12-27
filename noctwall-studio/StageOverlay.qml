@@ -881,12 +881,15 @@ Item {
                         {key:"scheme-fruit-salad",label:"Fruit Salad"},
                         {key:"scheme-smart",      label:"Smart"}
                     ] : engine === "pywal" ? [
-                        {key:"wal",        label:"wal (default)"},
-                        {key:"colorthief", label:"colorthief"},
-                        {key:"colorz",     label:"colorz"},
-                        {key:"haishoku",   label:"haishoku"},
-                        {key:"schemer2",   label:"schemer2"},
-                        {key:"random",     label:"Random"}
+                        {key:"wal",              label:"wal (default)"},
+                        {key:"colorthief",       label:"colorthief"},
+                        {key:"fast_colorthief",  label:"fast_colorthief"},
+                        {key:"modern_colorthief",label:"modern_colorthief"},
+                        {key:"okthief",          label:"okthief"},
+                        {key:"colorz",           label:"colorz"},
+                        {key:"haishoku",         label:"haishoku"},
+                        {key:"schemer2",         label:"schemer2"},
+                        {key:"random",           label:"Random"}
                     ] : [
                         {key:"auto",             label:"Auto (by mode)"},
                         {key:"dark16",           label:"Dark16"},
