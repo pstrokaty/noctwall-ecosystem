@@ -108,7 +108,10 @@
   "palette": {
     "engine": "noctalia",
     "mode": "auto",
-    "matugenScheme": "scheme-tonal-spot"
+    "matugenScheme": "scheme-tonal-spot",
+    "noctaliaScheme": "previous",
+    "pywalBackend": "wal",
+    "wallustPalette": "auto"
   },
   "plugins": {
     "enabled": [

@@ -74,11 +74,13 @@ class PaletteTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_tool(self, engine, mode="auto", stub_mode="dark", path=None, stub_scheme="wallpaper vibrant", matugen_scheme=None):
+    def run_tool(self, engine, mode="auto", stub_mode="dark", path=None, stub_scheme="wallpaper vibrant", matugen_scheme=None, extra=None):
         cfg = self.home / ".config" / "noctwall" / "config.json"
         section = {"engine": engine, "mode": mode}
         if matugen_scheme:
             section["matugenScheme"] = matugen_scheme
+        if extra:
+            section.update(extra)
         cfg.write_text(json.dumps({"palette": section}))
         env = dict(os.environ)
         env.update({
@@ -179,6 +181,19 @@ class PaletteTest(unittest.TestCase):
     def test_matugen_scheme_type(self):
         self.run_tool("matugen", matugen_scheme="scheme-expressive")
         self.assertIn("--type scheme-expressive", self.calls_text())
+
+    def test_noctalia_scheme_applied(self):
+        self.run_tool("noctalia", extra={"noctaliaScheme": "m3-rainbow"})
+        self.assertIn("noctalia msg color-scheme-set wallpaper m3-rainbow",
+                      self.calls_text())
+
+    def test_pywal_backend(self):
+        self.run_tool("pywal", extra={"pywalBackend": "colorz"})
+        self.assertIn("--backend colorz", self.calls_text())
+
+    def test_wallust_palette(self):
+        self.run_tool("wallust", extra={"wallustPalette": "softdark16"})
+        self.assertIn("-p softdark16", self.calls_text())
 
     def test_double_invocation_deduped(self):
         # WallpaperFx and backend-set.sh both fire for one wallpaper change

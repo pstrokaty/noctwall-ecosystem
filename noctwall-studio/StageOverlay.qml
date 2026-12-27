@@ -300,6 +300,113 @@ Item {
         }
     }
 
+    component DropdownRow: Column {
+        id: dRow
+        property string label: ""
+        property string sectionName: "palette"
+        property string keyName: ""
+        property string defaultVal: ""
+        property var options: []
+        property bool expanded: false
+
+        readonly property string currentVal: {
+            const sec = studio.cfg ? studio.cfg[dRow.sectionName] : null
+            return (sec && sec[dRow.keyName] !== undefined) ? sec[dRow.keyName] : dRow.defaultVal
+        }
+        readonly property string currentLabel: {
+            for (let i = 0; i < dRow.options.length; i++)
+                if (dRow.options[i].key === dRow.currentVal) return dRow.options[i].label
+            return dRow.currentVal
+        }
+
+        width: parent ? parent.width : 308
+        spacing: 4
+
+        Text {
+            text: dRow.label
+            color: "#9aa3ba"
+            font.pixelSize: 10
+        }
+
+        Rectangle {
+            width: parent.width
+            height: 26
+            radius: 8
+            color: "#1b1e28"
+            border.width: 1
+            border.color: dRow.expanded ? studio.accentCol : Qt.rgba(1, 1, 1, 0.14)
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                text: dRow.currentLabel
+                color: "#ffffff"
+                font.pixelSize: 11
+            }
+            Text {
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                text: dRow.expanded ? "\u25b2" : "\u25bc"
+                color: "#9aa3ba"
+                font.pixelSize: 9
+            }
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: dRow.expanded = !dRow.expanded
+            }
+        }
+
+        Rectangle {
+            visible: dRow.expanded
+            width: parent.width
+            height: Math.min(182, dRow.options.length * 26)
+            radius: 8
+            color: "#141722"
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.14)
+            clip: true
+            ListView {
+                anchors.fill: parent
+                anchors.margins: 2
+                model: dRow.options
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool active: dRow.currentVal === modelData.key
+                    width: ListView.view.width
+                    height: 26
+                    radius: 6
+                    color: active
+                        ? Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.28)
+                        : "transparent"
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: active ? "#ffffff" : "#c6cbda"
+                        font.pixelSize: 11
+                        font.weight: active ? Font.DemiBold : Font.Normal
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        preventStealing: true
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            studio.setParam(dRow.sectionName, dRow.keyName, modelData.key)
+                            if (studio.api) studio.api.saveConfig()
+                            dRow.expanded = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     component ModeTunerCard: Rectangle {
         id: mtCard
         property string modeKey: "random"
@@ -735,12 +842,34 @@ Item {
                     ]
                 }
 
-                CycleRow {
-                    label: "matugen scheme"
+                DropdownRow {
+                    readonly property string engine: (studio.cfg && studio.cfg.palette && studio.cfg.palette.engine) ? studio.cfg.palette.engine : "noctalia"
+                    label: engine === "noctalia" ? "Wallpaper scheme (Noctalia)"
+                         : engine === "matugen" ? "Scheme (matugen)"
+                         : engine === "pywal" ? "Backend (pywal)"
+                         : "Palette (wallust)"
                     sectionName: "palette"
-                    keyName: "matugenScheme"
-                    defaultVal: "scheme-tonal-spot"
-                    options: [
+                    keyName: engine === "noctalia" ? "noctaliaScheme"
+                           : engine === "matugen" ? "matugenScheme"
+                           : engine === "pywal" ? "pywalBackend"
+                           : "wallustPalette"
+                    defaultVal: engine === "noctalia" ? "previous"
+                              : engine === "matugen" ? "scheme-tonal-spot"
+                              : engine === "pywal" ? "wal"
+                              : "auto"
+                    options: engine === "noctalia" ? [
+                        {key:"previous",       label:"Previous (restore)"},
+                        {key:"vibrant",        label:"Vibrant"},
+                        {key:"faithful",       label:"Faithful"},
+                        {key:"soft",           label:"Soft"},
+                        {key:"muted",          label:"Muted"},
+                        {key:"dysfunctional",  label:"Dysfunctional"},
+                        {key:"m3-tonal-spot",  label:"M3 Tonal Spot"},
+                        {key:"m3-content",     label:"M3 Content"},
+                        {key:"m3-fruit-salad", label:"M3 Fruit Salad"},
+                        {key:"m3-rainbow",     label:"M3 Rainbow"},
+                        {key:"m3-monochrome",  label:"M3 Monochrome"}
+                    ] : engine === "matugen" ? [
                         {key:"scheme-tonal-spot", label:"Tonal Spot"},
                         {key:"scheme-vibrant",    label:"Vibrant"},
                         {key:"scheme-expressive", label:"Expressive"},
@@ -751,6 +880,26 @@ Item {
                         {key:"scheme-rainbow",    label:"Rainbow"},
                         {key:"scheme-fruit-salad",label:"Fruit Salad"},
                         {key:"scheme-smart",      label:"Smart"}
+                    ] : engine === "pywal" ? [
+                        {key:"wal",        label:"wal (default)"},
+                        {key:"colorthief", label:"colorthief"},
+                        {key:"colorz",     label:"colorz"},
+                        {key:"haishoku",   label:"haishoku"},
+                        {key:"schemer2",   label:"schemer2"},
+                        {key:"random",     label:"Random"}
+                    ] : [
+                        {key:"auto",             label:"Auto (by mode)"},
+                        {key:"dark16",           label:"Dark16"},
+                        {key:"darkcomp16",       label:"DarkComp16"},
+                        {key:"ansidark16",       label:"AnsiDark16"},
+                        {key:"harddark16",       label:"HardDark16"},
+                        {key:"harddarkcomp16",   label:"HardDarkComp16"},
+                        {key:"softdark16",       label:"SoftDark16"},
+                        {key:"softdarkcomp16",   label:"SoftDarkComp16"},
+                        {key:"light16",          label:"Light16"},
+                        {key:"lightcomp16",      label:"LightComp16"},
+                        {key:"softlight16",      label:"SoftLight16"},
+                        {key:"softlightcomp16",  label:"SoftLightComp16"}
                     ]
                 }
 
@@ -823,7 +972,7 @@ Item {
                         font.pixelSize: 11
                         clip: true
                         selectByMouse: true
-                        text: (studio.pth && studio.pth.randomSubdir) ? studio.pth.randomSubdir : ""
+                        text: (studio.pth && studio.pth.randomSubdir) ? studio.pth.randomSubdir : "UltraDual"
                         onEditingFinished: {
                             studio.setParam("paths", "randomSubdir", text)
                             if (studio.api) studio.api.refocusStage()
