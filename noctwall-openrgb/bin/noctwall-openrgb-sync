@@ -331,8 +331,6 @@ if args.warm is not None:
                 seen.add(str(p))
                 _, _, ch = cached_modes(p, wcache)
                 dirty = dirty or ch
-                _, pch = palette_preview_cols(p, pcache)
-                pdirty = pdirty or pch
         for k in [k for k in wcache if k.startswith(str(rdir)) and k not in seen]:
             del wcache[k]; dirty = True
     if dirty or not wall_cache_file.exists():
@@ -410,7 +408,8 @@ else:
 # kitty template), not from the wallpaper image -- so e.g. a monochrome
 # scheme gives monochrome lighting. Rebuilt fresh on every run.
 _preview_cols = []
-if target_wall is not None and target_wall.exists():
+_active_state = state_file.read_text().strip() if state_file.exists() else "0"
+if _active_state == "0" and target_wall is not None and target_wall.exists():
     _preview_cols, _pch = palette_preview_cols(target_wall, pcache)
     if _pch:
         save_json_atomic(preview_cache_file, pcache, compact=True)
