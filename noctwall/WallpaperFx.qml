@@ -157,7 +157,11 @@ Scope {
         // bypasses backend-set.sh. The tool is a no-op for the default
         // native engine and dedupes double invocation via backend-set.
         if (path && !root.dry)
-            Quickshell.execDetached(["noctwall-palette", path])
+            // Via python3: the file may lack the executable bit in git
+            // checkouts that never ran install.sh's chmod.
+            Quickshell.execDetached(["sh", "-c",
+                'exec python3 "$(command -v noctwall-palette)" "$1"',
+                "noctwall-palette", path])
     }
 
     function swap() {
