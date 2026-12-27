@@ -267,6 +267,42 @@ def cached_modes(img_path, d):
     d[key] = {"mtime": mtime, "modes": modes, "pool": pool}
     return modes, pool, True
 
+preview_cache_file = cache_dir / "preview-cache.json"
+
+def palette_preview_cols(img_path, pcache):
+    """Accent colours the palette engine would produce for this image,
+    cached per image + palette config so carousel preview stays instant."""
+    cfg_p = home / ".config/noctwall/config.json"
+    try:
+        pal = json.loads(cfg_p.read_text(encoding="utf-8")).get("palette", {})
+    except Exception:
+        pal = {}
+    key = "|".join([str(img_path), str(pal.get("engine", "noctalia")),
+                    str(pal.get("mode", "auto")),
+                    str(pal.get("matugenScheme", "")),
+                    str(pal.get("pywalBackend", "")),
+                    str(pal.get("wallustPalette", ""))])
+    ent = pcache.get(key)
+    if isinstance(ent, list) and len(ent) >= 5:
+        return ent[:5], False
+    cols = []
+    try:
+        pt = home / ".local/bin/noctwall-palette"
+        if pt.exists():
+            res = subprocess.run([sys.executable, str(pt), "--preview",
+                                  str(img_path)],
+                                 capture_output=True, text=True, timeout=30)
+            got = json.loads(res.stdout.strip() or "[]")
+            if isinstance(got, list) and len(got) >= 5:
+                cols = [str(c) for c in got[:5]]
+    except Exception:
+        cols = []
+    if cols:
+        pcache[key] = cols
+        return cols, True
+    return [], False
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--mode", type=int, default=None)
 ap.add_argument("--next", action="store_true")
@@ -283,21 +319,26 @@ args = ap.parse_args()
 
 cache_dir.mkdir(parents=True, exist_ok=True)
 wcache = load_json_dict(wall_cache_file)
+pcache = load_json_dict(preview_cache_file)
 
 if args.warm is not None:
     rdir = pathlib.Path(args.warm).expanduser() if args.warm else walls_root
     exts = {".jpg", ".jpeg", ".png", ".webp"}
-    dirty, seen = False, set()
+    dirty, pdirty, seen = False, False, set()
     if rdir.exists():
         for p in sorted(rdir.rglob("*")):
             if p.is_file() and p.suffix.lower() in exts:
                 seen.add(str(p))
                 _, _, ch = cached_modes(p, wcache)
                 dirty = dirty or ch
+                _, pch = palette_preview_cols(p, pcache)
+                pdirty = pdirty or pch
         for k in [k for k in wcache if k.startswith(str(rdir)) and k not in seen]:
             del wcache[k]; dirty = True
     if dirty or not wall_cache_file.exists():
         save_json_atomic(wall_cache_file, wcache, compact=True)
+    if pdirty:
+        save_json_atomic(preview_cache_file, pcache, compact=True)
     sys.exit(0)
 
 if args.set_tune is not None:
@@ -370,17 +411,9 @@ else:
 # scheme gives monochrome lighting. Rebuilt fresh on every run.
 _preview_cols = []
 if target_wall is not None and target_wall.exists():
-    try:
-        _pt = home / ".local/bin/noctwall-palette"
-        if _pt.exists():
-            _res = subprocess.run([sys.executable, str(_pt), "--preview",
-                                   str(target_wall)],
-                                  capture_output=True, text=True, timeout=30)
-            _cols = json.loads(_res.stdout.strip() or "[]")
-            if isinstance(_cols, list) and len(_cols) >= 5:
-                _preview_cols = [str(c) for c in _cols[:5]]
-    except Exception:
-        _preview_cols = []
+    _preview_cols, _pch = palette_preview_cols(target_wall, pcache)
+    if _pch:
+        save_json_atomic(preview_cache_file, pcache, compact=True)
 _sc = parse_noctalia()
 _sp = _sc.get("active_border_color") or _sc.get("color2") or "7aa2f7"
 # Skip color1/color9: terminal red stays red even in monochrome schemes.
