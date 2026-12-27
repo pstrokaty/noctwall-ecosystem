@@ -505,13 +505,32 @@ def apply_to_noctalia(cfg_mode, mode):
 
 def main(argv):
     force = "--force" in argv
-    argv = [a for a in argv if a != "--force"]
+    preview = "--preview" in argv
+    argv = [a for a in argv if a not in ("--force", "--preview")]
     if len(argv) != 2 or argv[1] in ("-h", "--help"):
         print(__doc__)
         return 0 if len(argv) == 2 else 2
     image = os.path.expanduser(argv[1])
     cfg = load_palette_cfg()
     engine = cfg["engine"]
+    if preview:
+        # Print the 5 accent colours this image would produce under the
+        # current engine/scheme, without applying anything. Used by the
+        # OpenRGB Default mode for live carousel preview.
+        try:
+            if engine == "noctalia":
+                raise RuntimeError("native engine has no preview")
+            variant_key = {"matugen": cfg["matugenScheme"],
+                           "pywal": cfg["pywalBackend"],
+                           "wallust": cfg["wallustPalette"]}[engine]
+            variant = GENERATORS[engine](image, resolve_mode(cfg["mode"]),
+                                         variant_key)
+            cols = [variant[k] for k in
+                    ("primary", "secondary", "tertiary", "hover", "on_surface")]
+            print(json.dumps(cols))
+        except Exception:
+            print("[]")
+        return 0
     if engine == "noctalia":
         scheme = cfg["noctaliaScheme"]
         if scheme != "previous":

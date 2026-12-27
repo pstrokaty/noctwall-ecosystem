@@ -368,10 +368,23 @@ else:
 # Mode 0 "Default": colours from the current Noctalia colour scheme (via its
 # kitty template), not from the wallpaper image -- so e.g. a monochrome
 # scheme gives monochrome lighting. Rebuilt fresh on every run.
+_preview_cols = []
+if target_wall is not None and target_wall.exists():
+    try:
+        _pt = home / ".local/bin/noctwall-palette"
+        if _pt.exists():
+            _res = subprocess.run([sys.executable, str(_pt), "--preview",
+                                   str(target_wall)],
+                                  capture_output=True, text=True, timeout=30)
+            _cols = json.loads(_res.stdout.strip() or "[]")
+            if isinstance(_cols, list) and len(_cols) >= 5:
+                _preview_cols = [str(c) for c in _cols[:5]]
+    except Exception:
+        _preview_cols = []
 _sc = parse_noctalia()
 _sp = _sc.get("active_border_color") or _sc.get("color2") or "7aa2f7"
 # Skip color1/color9: terminal red stays red even in monochrome schemes.
-_default_cols = pad5(uniq([_sp, _sc.get("color2", ""), _sc.get("color4", ""),
+_default_cols = _preview_cols or pad5(uniq([_sp, _sc.get("color2", ""), _sc.get("color4", ""),
                            _sc.get("color6", ""), _sc.get("color5", "")]), _sp)
 modes = [{"name": "Default", "colors": [f"#{x.lstrip('#')}" for x in _default_cols]}] + modes
 
