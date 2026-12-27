@@ -198,7 +198,12 @@ def variant_from_ansi(ansi16, bg, fg):
 
 
 def variant_from_matugen(colors, mode):
-    """Map matugen's Material roles onto Noctalia palette roles."""
+    """Map matugen's Material roles onto Noctalia palette roles.
+
+    matugen 4.x --json hex nests each role as
+    {"dark": {"color": "#rrggbb"}, "default": {...}, "light": {...}}
+    (verified live against matugen 4.2.0); older shapes used "hex".
+    """
     def pick(*roles):
         for role in roles:
             entry = colors.get(role)
@@ -206,7 +211,7 @@ def variant_from_matugen(colors, mode):
                 for key in (mode, "default", "dark", "light"):
                     val = entry.get(key)
                     if isinstance(val, dict):
-                        val = val.get("hex")
+                        val = val.get("color") or val.get("hex")
                     if norm_hex(val):
                         return norm_hex(val)
             elif norm_hex(entry):

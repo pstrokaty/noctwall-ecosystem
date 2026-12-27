@@ -33,8 +33,8 @@ roles = {"primary": "#a8c7fa", "on_primary": "#062e6f", "secondary": "#c2c6dc",
          "error": "#f2b8b5", "on_error": "#601410", "surface": "#111318",
          "on_surface": "#e2e2e9", "surface_variant": "#44474f",
          "on_surface_variant": "#c4c6d0", "outline": "#8e9099", "shadow": "#000000"}
-print(json.dumps({"colors": {k: {"dark": {"hex": v}, "light": {"hex": v},
-                                 "default": {"hex": v}} for k, v in roles.items()}}))
+print(json.dumps({"colors": {k: {"dark": {"color": v}, "light": {"color": v},
+                                 "default": {"color": v}} for k, v in roles.items()}}))
 """,
     "wal": """#!/usr/bin/env python3
 import json, os, sys
