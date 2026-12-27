@@ -708,6 +708,62 @@ Item {
 
                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
 
+                SectionHeader { text: "PALETTE GENERATOR" }
+
+                CycleRow {
+                    label: "Engine (applies on next wallpaper change)"
+                    sectionName: "palette"
+                    keyName: "engine"
+                    defaultVal: "noctalia"
+                    options: [
+                        {key:"noctalia", label:"Noctalia"},
+                        {key:"matugen",  label:"matugen"},
+                        {key:"pywal",    label:"pywal"},
+                        {key:"wallust",  label:"wallust"}
+                    ]
+                }
+
+                CycleRow {
+                    label: "Mode"
+                    sectionName: "palette"
+                    keyName: "mode"
+                    defaultVal: "auto"
+                    options: [
+                        {key:"auto",  label:"Auto"},
+                        {key:"dark",  label:"Dark"},
+                        {key:"light", label:"Light"}
+                    ]
+                }
+
+                CycleRow {
+                    label: "matugen scheme"
+                    sectionName: "palette"
+                    keyName: "matugenScheme"
+                    defaultVal: "scheme-tonal-spot"
+                    options: [
+                        {key:"scheme-tonal-spot", label:"Tonal Spot"},
+                        {key:"scheme-vibrant",    label:"Vibrant"},
+                        {key:"scheme-expressive", label:"Expressive"},
+                        {key:"scheme-fidelity",   label:"Fidelity"},
+                        {key:"scheme-content",    label:"Content"},
+                        {key:"scheme-neutral",    label:"Neutral"},
+                        {key:"scheme-monochrome", label:"Monochrome"},
+                        {key:"scheme-rainbow",    label:"Rainbow"},
+                        {key:"scheme-fruit-salad",label:"Fruit Salad"},
+                        {key:"scheme-smart",      label:"Smart"}
+                    ]
+                }
+
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: "External engines need matugen, wal (pywal) or wallust installed; if missing, NoctWall keeps the native Noctalia palette. Auto follows Noctalia's theme mode."
+                    color: "#7e879c"
+                    font.pixelSize: 10
+                }
+
+                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
+
                 SectionHeader { text: "WALLPAPER PATHS & CACHE" }
 
                 Text { text: "Wallpapers Directory"; color: "#9aa3ba"; font.pixelSize: 10 }

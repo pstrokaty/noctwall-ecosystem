@@ -1,0 +1,535 @@
+#!/usr/bin/env python3
+"""noctwall-palette — feed Noctalia's palette from an external generator.
+
+NoctWall sets the wallpaper itself (shader transitions); this tool only
+derives colours from the same image and hands them to Noctalia as a custom
+palette, so the shell follows the chosen generator instead of Noctalia's
+built-in wallpaper scheme:
+
+    palette.engine = "noctalia"  (default) do nothing; native behaviour
+                   | "matugen"   Material You scheme via `matugen --dry-run`
+                   | "pywal"     16 ANSI colours via `wal -n` (no wallpaper)
+                   | "wallust"   16 ANSI colours via `wallust --print-scheme`
+    palette.mode   = "auto"      follow Noctalia's current theme mode
+                   | "dark" | "light"  pin the generator (and Noctalia) to it
+
+The result is normalised to Noctalia's custom-palette JSON (format 2,
+documented at docs.noctalia.dev/theming/palette) and written to
+~/.config/noctalia/palettes/NoctWall.json (plus a format-1 copy in the v4
+layout under colorschemes/NoctWall/), then selected with
+`noctalia msg color-scheme-set custom NoctWall`.
+
+Safety contract: this runs detached after a wallpaper change and must never
+break it. A missing generator, a generator error, or a failed IPC call is
+logged to ~/.cache/noctwall/palette.log and the tool still exits 0, leaving
+whatever palette Noctalia already had (the native fallback).
+"""
+import colorsys
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ENGINES = ("noctalia", "matugen", "pywal", "wallust")
+MODES = ("auto", "dark", "light")
+MATUGEN_SCHEMES = ("scheme-tonal-spot", "scheme-vibrant", "scheme-expressive",
+                   "scheme-fidelity", "scheme-content", "scheme-neutral",
+                   "scheme-monochrome", "scheme-rainbow",
+                   "scheme-fruit-salad", "scheme-smart")
+PALETTE_NAME = "NoctWall"
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def xdg(env, fallback):
+    return os.environ.get(env) or os.path.expanduser(fallback)
+
+
+def log_path():
+    return os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"), "noctwall", "palette.log")
+
+
+def log(msg):
+    try:
+        path = log_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
+
+
+def config_path():
+    env = os.environ.get("NOCTWALL_CONFIG")
+    if env:
+        return os.path.expanduser(env)
+    return os.path.join(xdg("XDG_CONFIG_HOME", "~/.config"), "noctwall", "config.json")
+
+
+def load_palette_cfg():
+    cfg = {"engine": "noctalia", "mode": "auto",
+           "matugenScheme": "scheme-tonal-spot"}
+    try:
+        with open(config_path(), encoding="utf-8") as fh:
+            section = json.load(fh).get("palette") or {}
+        if section.get("engine") in ENGINES:
+            cfg["engine"] = section["engine"]
+        if section.get("mode") in MODES:
+            cfg["mode"] = section["mode"]
+        if section.get("matugenScheme") in MATUGEN_SCHEMES:
+            cfg["matugenScheme"] = section["matugenScheme"]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return cfg
+
+
+# --- colour helpers -------------------------------------------------------
+
+def norm_hex(value):
+    """'#a6e22e' / 'a6e22e' / '#a6e22eff' -> '#a6e22e', else None."""
+    if not isinstance(value, str):
+        return None
+    v = value.strip().lower()
+    if not v.startswith("#"):
+        v = "#" + v
+    if re.fullmatch(r"#[0-9a-f]{8}", v):
+        v = v[:7]
+    return v if HEX_RE.match(v) else None
+
+
+def rgb(hexcol):
+    return tuple(int(hexcol[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def to_hex(r, g, b):
+    return "#%02x%02x%02x" % tuple(max(0, min(255, round(c * 255))) for c in (r, g, b))
+
+
+def luminance(hexcol):
+    def lin(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(c) for c in rgb(hexcol))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    la, lb = luminance(a), luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def blend(a, b, t):
+    ra, rb = rgb(a), rgb(b)
+    return to_hex(*(ra[i] + (rb[i] - ra[i]) * t for i in range(3)))
+
+
+def readable(fg, bg, minimum=4.5):
+    """Nudge fg toward white/black until it reads on bg."""
+    if contrast(fg, bg) >= minimum:
+        return fg
+    target = "#ffffff" if luminance(bg) < 0.35 else "#000000"
+    for step in range(1, 21):
+        cand = blend(fg, target, step / 20)
+        if contrast(cand, bg) >= minimum:
+            return cand
+    return target
+
+
+def on_color(accent):
+    return "#ffffff" if contrast("#ffffff", accent) >= contrast("#000000", accent) else "#000000"
+
+
+def saturation(hexcol):
+    return colorsys.rgb_to_hls(*rgb(hexcol))[2]
+
+
+def hue(hexcol):
+    return colorsys.rgb_to_hls(*rgb(hexcol))[0]
+
+
+# --- palette construction -------------------------------------------------
+
+def terminal_block(bg, fg, cursor, selection_bg, selection_fg, ansi16):
+    names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
+    return {
+        "background": bg,
+        "foreground": fg,
+        "cursor": cursor,
+        "cursor_text": bg,
+        "selection_bg": selection_bg,
+        "selection_fg": selection_fg,
+        "normal": dict(zip(names, ansi16[:8])),
+        "bright": dict(zip(names, ansi16[8:16])),
+    }
+
+
+def variant_from_ansi(ansi16, bg, fg):
+    """Map 16 ANSI colours (pywal/wallust) onto Noctalia palette roles."""
+    accents = sorted(ansi16[1:7] + ansi16[9:15], key=saturation, reverse=True)
+    primary = readable(accents[0], bg, 3.0)
+    rest = [c for c in accents[1:]
+            if min(abs(hue(c) - hue(primary)), 1 - abs(hue(c) - hue(primary))) > 0.08]
+    secondary = readable(rest[0] if rest else accents[1], bg, 3.0)
+    rest2 = [c for c in rest[1:]
+             if min(abs(hue(c) - hue(secondary)), 1 - abs(hue(c) - hue(secondary))) > 0.08]
+    tertiary = readable(rest2[0] if rest2 else accents[2], bg, 3.0)
+    reds = [c for c in (ansi16[1], ansi16[9]) if hue(c) < 0.08 or hue(c) > 0.92]
+    error = readable(reds[0] if reds else ansi16[1], bg, 3.0)
+    on_surface = readable(fg, bg)
+    surface_variant = blend(bg, fg, 0.12)
+    hover = blend(bg, primary, 0.18)
+    return {
+        "primary": primary,
+        "on_primary": on_color(primary),
+        "secondary": secondary,
+        "on_secondary": on_color(secondary),
+        "tertiary": tertiary,
+        "on_tertiary": on_color(tertiary),
+        "error": error,
+        "on_error": on_color(error),
+        "surface": bg,
+        "on_surface": on_surface,
+        "surface_container": surface_variant,
+        "on_surface_variant": readable(blend(fg, bg, 0.25), surface_variant),
+        "outline_variant": blend(bg, fg, 0.38),
+        "shadow": blend(bg, "#000000", 0.45),
+        "hover": hover,
+        "on_hover": readable(on_surface, hover),
+        "terminal": terminal_block(bg, on_surface, primary, primary,
+                                   on_color(primary), ansi16),
+    }
+
+
+def variant_from_matugen(colors, mode):
+    """Map matugen's Material roles onto Noctalia palette roles.
+
+    matugen 4.x --json hex nests each role as
+    {"dark": {"color": "#rrggbb"}, "default": {...}, "light": {...}}
+    (verified live against matugen 4.2.0); older shapes used "hex".
+    """
+    def pick(*roles):
+        for role in roles:
+            entry = colors.get(role)
+            if isinstance(entry, dict):
+                for key in (mode, "default", "dark", "light"):
+                    val = entry.get(key)
+                    if isinstance(val, dict):
+                        val = val.get("color") or val.get("hex")
+                    if norm_hex(val):
+                        return norm_hex(val)
+            elif norm_hex(entry):
+                return norm_hex(entry)
+        return None
+
+    surface = pick("surface", "background")
+    on_surface = pick("on_surface", "on_background")
+    primary = pick("primary")
+    if not (surface and on_surface and primary):
+        raise ValueError("matugen output missing surface/on_surface/primary")
+    secondary = pick("secondary") or primary
+    tertiary = pick("tertiary") or secondary
+    error = pick("error") or "#f38ba8"
+    surface_variant = pick("surface_variant", "surface_container") or blend(surface, on_surface, 0.12)
+    hover = pick("surface_container_high", "primary_container") or blend(surface, primary, 0.18)
+    ansi16 = [surface_variant, error, tertiary, secondary,
+              primary, tertiary, secondary, on_surface,
+              blend(surface, on_surface, 0.45), error, tertiary, secondary,
+              primary, tertiary, secondary, on_surface]
+    return {
+        "primary": primary,
+        "on_primary": pick("on_primary") or on_color(primary),
+        "secondary": secondary,
+        "on_secondary": pick("on_secondary") or on_color(secondary),
+        "tertiary": tertiary,
+        "on_tertiary": pick("on_tertiary") or on_color(tertiary),
+        "error": error,
+        "on_error": pick("on_error") or on_color(error),
+        "surface": surface,
+        "on_surface": on_surface,
+        "surface_container": surface_variant,
+        "on_surface_variant": pick("on_surface_variant") or readable(on_surface, surface_variant),
+        "outline_variant": pick("outline", "outline_variant") or blend(surface, on_surface, 0.38),
+        "shadow": pick("shadow", "scrim") or blend(surface, "#000000", 0.45),
+        "hover": hover,
+        "on_hover": readable(on_surface, hover),
+        "terminal": terminal_block(surface, on_surface, primary, primary,
+                                   pick("on_primary") or on_color(primary), ansi16),
+    }
+
+
+# --- generators -----------------------------------------------------------
+
+def run(cmd, timeout=60):
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=timeout)
+
+
+def gen_matugen(image, mode, scheme="scheme-tonal-spot"):
+    base = ["matugen", "image", image, "--mode", mode, "--type", scheme,
+            "--json", "hex", "--dry-run"]
+    # --source-color-index 0 stops matugen >= 3 asking which source colour to
+    # use; older versions reject the flag, so retry without it. scheme-smart
+    # needs matugen >= 4.2, so as a last resort retry with the default type.
+    res = run(base + ["--source-color-index", "0"])
+    if res.returncode != 0:
+        res = run(base)
+    if res.returncode != 0 and scheme != "scheme-tonal-spot":
+        res = run([a for a in base if a not in ("--type", scheme)])
+    if res.returncode != 0:
+        raise RuntimeError(f"matugen exited {res.returncode}: {res.stderr.strip()[:300]}")
+    data = json.loads(res.stdout)
+    colors = data.get("colors") or data
+    return variant_from_matugen(colors, mode)
+
+
+def gen_pywal(image, mode):
+    cmd = ["wal", "-i", image, "-n", "-s", "-t", "-e", "-q"]
+    if mode == "light":
+        cmd.append("-l")
+    res = run(cmd)
+    if res.returncode != 0:
+        raise RuntimeError(f"wal exited {res.returncode}: {res.stderr.strip()[:300]}")
+    cache = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"), "wal", "colors.json")
+    with open(cache, encoding="utf-8") as fh:
+        data = json.load(fh)
+    ansi16 = [norm_hex(data["colors"][f"color{i}"]) for i in range(16)]
+    special = data.get("special") or {}
+    bg = norm_hex(special.get("background")) or ansi16[0]
+    fg = norm_hex(special.get("foreground")) or ansi16[15]
+    if not all(ansi16) or not bg or not fg:
+        raise ValueError("incomplete colors.json from wal")
+    return variant_from_ansi(ansi16, bg, fg)
+
+
+def gen_wallust(image, mode):
+    palette = "light16" if mode == "light" else "dark16"
+    cmd = ["wallust", "--skip-sequences", "--skip-templates", "--no-hooks",
+           "run", "-p", palette, "--print-scheme", image]
+    res = run(cmd)
+    if res.returncode != 0:
+        raise RuntimeError(f"wallust exited {res.returncode}: {res.stderr.strip()[:300]}")
+    ansi16 = [norm_hex(line) for line in res.stdout.splitlines() if norm_hex(line)]
+    if len(ansi16) < 16:
+        raise ValueError(f"wallust printed {len(ansi16)} colours, expected 16")
+    ansi16 = ansi16[:16]
+    by_lum = sorted(ansi16, key=luminance)
+    bg, fg = (by_lum[-1], by_lum[0]) if mode == "light" else (by_lum[0], by_lum[-1])
+    return variant_from_ansi(ansi16, bg, fg)
+
+
+GENERATORS = {"matugen": gen_matugen, "pywal": gen_pywal, "wallust": gen_wallust}
+BINARIES = {"matugen": "matugen", "pywal": "wal", "wallust": "wallust"}
+
+
+def resolve_mode(cfg_mode):
+    """auto follows Noctalia's resolved theme mode; dark is the last resort."""
+    if cfg_mode in ("dark", "light"):
+        return cfg_mode
+    if shutil.which("noctalia"):
+        try:
+            res = run(["noctalia", "msg", "theme-mode-get"], timeout=5)
+            mode = res.stdout.strip().lower()
+            if mode in ("dark", "light"):
+                return mode
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return "dark"
+
+
+FORMAT1_KEYS = {
+    "primary": "mPrimary", "on_primary": "mOnPrimary",
+    "secondary": "mSecondary", "on_secondary": "mOnSecondary",
+    "tertiary": "mTertiary", "on_tertiary": "mOnTertiary",
+    "error": "mError", "on_error": "mOnError",
+    "surface": "mSurface", "on_surface": "mOnSurface",
+    "surface_container": "mSurfaceVariant",
+    "on_surface_variant": "mOnSurfaceVariant",
+    "outline_variant": "mOutline", "shadow": "mShadow",
+    "hover": "mHover", "on_hover": "mOnHover",
+}
+FORMAT1_TERMINAL = {"cursor_text": "cursorText", "selection_bg": "selectionBg",
+                    "selection_fg": "selectionFg"}
+
+
+def variant_format1(variant):
+    """Same colours in the pre-5.5 m* format, for the v4 colorschemes/ path."""
+    out = {FORMAT1_KEYS[k]: v for k, v in variant.items() if k in FORMAT1_KEYS}
+    term = variant["terminal"]
+    out["terminal"] = {FORMAT1_TERMINAL.get(k, k): v for k, v in term.items()}
+    return out
+
+
+def write_palette(variant):
+    # Noctalia v5: custom palettes live in the config dir's palettes/ folder
+    # (NOCTALIA_CONFIG_HOME/noctalia, else XDG_CONFIG_HOME/noctalia). The
+    # state dir's community-palettes/ is only a download cache, not this.
+    noctalia_cfg = os.environ.get("NOCTALIA_CONFIG_HOME")
+    if noctalia_cfg:
+        base = os.path.join(os.path.expanduser(noctalia_cfg), "noctalia")
+    else:
+        base = os.path.join(xdg("XDG_CONFIG_HOME", "~/.config"), "noctalia")
+    # Generated variant fills both slots: the generator mode is already
+    # resolved, so shell dark/light must not swap in a stale variant.
+    payloads = [
+        (os.path.join(base, "palettes", f"{PALETTE_NAME}.json"),
+         {"version": 2, "dark": variant, "light": variant}),
+        (os.path.join(base, "colorschemes", PALETTE_NAME, f"{PALETTE_NAME}.json"),
+         {"dark": variant_format1(variant), "light": variant_format1(variant)}),
+    ]
+    for target, payload in payloads:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, indent=2) + "\n")
+        os.replace(tmp, target)
+    return payloads[0][0]
+
+
+def previous_scheme_path():
+    return os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"), "noctwall",
+                        "previous-scheme.txt")
+
+
+def current_scheme():
+    """e.g. 'wallpaper vibrant', 'community Lilac AMOLED', 'custom NoctWall'."""
+    if not shutil.which("noctalia"):
+        return None
+    try:
+        res = run(["noctalia", "msg", "color-scheme-get"], timeout=5)
+        scheme = res.stdout.strip()
+        return scheme or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def remember_previous_scheme():
+    scheme = current_scheme()
+    if scheme and scheme != f"custom {PALETTE_NAME}":
+        try:
+            path = previous_scheme_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(scheme + "\n")
+        except OSError:
+            pass
+
+
+def restore_previous_scheme():
+    """Engine back to native: hand the palette source back to whatever was
+    active before NoctWall's custom palette took over (e.g. wallpaper)."""
+    if current_scheme() != f"custom {PALETTE_NAME}":
+        return
+    try:
+        with open(previous_scheme_path(), encoding="utf-8") as fh:
+            scheme = fh.read().strip()
+    except OSError:
+        scheme = ""
+    if not scheme:
+        log("native engine restored but no previous scheme recorded; "
+            "leaving custom NoctWall palette selected")
+        return
+    try:
+        res = run(["noctalia", "msg", "color-scheme-set"] + scheme.split(None, 1),
+                  timeout=10)
+        if res.returncode == 0:
+            log(f"native engine: restored previous scheme '{scheme}'")
+        else:
+            log(f"restoring scheme '{scheme}' failed ({res.returncode})")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(f"restoring previous scheme failed: {exc}")
+
+
+def apply_to_noctalia(cfg_mode, mode):
+    if not shutil.which("noctalia"):
+        log("noctalia binary not found; palette file written but not selected")
+        return
+    remember_previous_scheme()
+    try:
+        res = run(["noctalia", "msg", "color-scheme-set", "custom", PALETTE_NAME], timeout=10)
+        if res.returncode != 0:
+            log(f"color-scheme-set failed ({res.returncode}): {res.stderr.strip()[:200]}")
+            return
+        if cfg_mode in ("dark", "light"):
+            res = run(["noctalia", "msg", "theme-mode-set", mode], timeout=10)
+            if res.returncode != 0:
+                log(f"theme-mode-set failed ({res.returncode}): {res.stderr.strip()[:200]}")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(f"noctalia IPC failed: {exc}")
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if len(argv) == 2 else 2
+    image = os.path.expanduser(argv[1])
+    cfg = load_palette_cfg()
+    engine = cfg["engine"]
+    if engine == "noctalia":
+        restore_previous_scheme()
+        return 0
+    if not os.path.isfile(image):
+        log(f"{engine}: image not found: {image}")
+        return 0
+    binary = BINARIES[engine]
+    if not shutil.which(binary):
+        log(f"{engine}: '{binary}' not installed; keeping native Noctalia palette")
+        return 0
+
+    # Serialise rapid wallpaper changes so a slow generator cannot overwrite
+    # a newer palette with a stale one.
+    lock_file = None
+    try:
+        cache_dir = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"), "noctwall")
+        os.makedirs(cache_dir, exist_ok=True)
+        lock_file = open(os.path.join(cache_dir, "palette.lock"), "w")
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+    except OSError:
+        pass
+
+    # The picker (WallpaperFx) and backend-set.sh both invoke this tool for
+    # the same wallpaper change; skip an identical successful run moments
+    # later instead of regenerating the same palette twice.
+    state_path = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"),
+                              "noctwall", "palette-last.json")
+    try:
+        with open(state_path, encoding="utf-8") as fh:
+            last = json.load(fh)
+        if (last.get("image") == image and last.get("engine") == engine
+                and last.get("mode") == cfg["mode"]
+                and last.get("scheme") == cfg["matugenScheme"]
+                and time.time() - float(last.get("ts", 0)) < 20):
+            if lock_file:
+                lock_file.close()
+            return 0
+    except (OSError, ValueError, TypeError):
+        pass
+
+    try:
+        mode = resolve_mode(cfg["mode"])
+        variant = GENERATORS[engine](image, mode, cfg["matugenScheme"]) if engine == "matugen" else GENERATORS[engine](image, mode)
+        path = write_palette(variant)
+        apply_to_noctalia(cfg["mode"], mode)
+        extra = f", {cfg['matugenScheme']}" if engine == "matugen" else ""
+        log(f"{engine} ({mode}{extra}) palette from {image} -> {path}")
+        try:
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "w", encoding="utf-8") as fh:
+                json.dump({"image": image, "engine": engine,
+                           "mode": cfg["mode"], "scheme": cfg["matugenScheme"],
+                           "ts": time.time()}, fh)
+        except OSError:
+            pass
+    except Exception as exc:  # never break a wallpaper change
+        log(f"{engine}: failed, keeping native Noctalia palette: {exc}")
+    finally:
+        if lock_file:
+            lock_file.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

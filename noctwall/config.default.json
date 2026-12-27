@@ -105,6 +105,11 @@
       }
     }
   },
+  "palette": {
+    "engine": "noctalia",
+    "mode": "auto",
+    "matugenScheme": "scheme-tonal-spot"
+  },
   "plugins": {
     "enabled": [
       "noctwall-studio"

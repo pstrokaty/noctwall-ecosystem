@@ -150,8 +150,24 @@ Scope {
         return root.wallpaperSetCmd.concat(root.onlyScreen ? [root.onlyScreen, path] : [path])
     }
 
+    function applyPalette(path) {
+        // External palette generators (Studio -> Palette Generator) follow
+        // every wallpaper change here, regardless of wallpaperSetCmd: older
+        // configs point it straight at `noctalia msg wallpaper-set`, which
+        // bypasses backend-set.sh. The tool is a no-op for the default
+        // native engine and dedupes double invocation via backend-set.
+        if (path && !root.dry)
+            // Via python3 and an explicit path: the file may lack the
+            // executable bit in git checkouts that never ran install.sh's
+            // chmod, and `command -v` skips non-executable files.
+            Quickshell.execDetached(["sh", "-c",
+                'exec python3 "$HOME/.local/bin/noctwall-palette" "$1"',
+                "noctwall-palette", path])
+    }
+
     function swap() {
         root.swapGen = root.gen
+        root.applyPalette(root.newPath)
         wallSetter.command = root.setterCmd(root.newPath)
         wallSetter.running = true
     }
@@ -194,6 +210,7 @@ Scope {
             if (code === 0) { settle.restart(); return }
             const n = root.newPath
             root.finish()
+            root.applyPalette(n)
             Quickshell.execDetached(root.setterCmd(n))
         }
     }
@@ -205,8 +222,10 @@ Scope {
         onTriggered: {
             const n = root.newPath, loading = root.phase === "loading"
             root.finish()
-            if (loading && !root.dry && n)
+            if (loading && !root.dry && n) {
+                root.applyPalette(n)
                 Quickshell.execDetached(root.setterCmd(n))
+            }
         }
     }
 
