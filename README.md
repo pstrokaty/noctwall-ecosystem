@@ -142,10 +142,21 @@ each wallpaper change and hand the result to Noctalia as a custom palette
   (`paru -S wallust` / `paru -S python-pywal16`).
 - **Mode:** `auto` follows Noctalia's current theme mode; `dark`/`light`
   pin both the generator and Noctalia to that mode.
-- **matugen scheme:** `matugenScheme` picks matugen's `--type` (Studio:
-  Palette Generator → matugen scheme). Default `scheme-tonal-spot` is close
-  to Noctalia's native look; `scheme-expressive`, `scheme-fidelity`,
-  `scheme-rainbow`, `scheme-monochrome` etc. differ visibly.
+- **Scheme per engine:** Studio shows one dropdown with the variant options
+  for the selected engine only. `matugenScheme` picks matugen's `--type`
+  (default `scheme-tonal-spot`, close to Noctalia's native look;
+  `scheme-expressive`, `scheme-fidelity`, `scheme-rainbow`,
+  `scheme-monochrome` etc. differ visibly). `noctaliaScheme` picks Noctalia's
+  native wallpaper generator (`vibrant`, `faithful`, `m3-rainbow`, ...;
+  `previous` restores whatever source was active before). `pywalBackend`
+  picks wal's `--backend` (extra backends need their packages installed).
+  `wallustPalette` picks wallust's `--palette` (`auto` follows the mode:
+  `dark16`/`light16`). The Noctalia dropdown also lists downloaded community
+  palettes. Tick **Show palette options on carousel** in Studio to get the
+  same controls on the left edge of the carousel; selections there apply
+  immediately, without a wallpaper change. The OpenRGB plugin's mode
+  **0 Default** follows the current colour scheme instead of the wallpaper,
+  so e.g. a monochrome scheme gives monochrome lighting.
 - Generators only derive colours: they never set the wallpaper (NoctWall's
   shader transition does that, once) and they run detached, so transitions
   are never blocked. If the chosen tool is missing or fails, NoctWall logs

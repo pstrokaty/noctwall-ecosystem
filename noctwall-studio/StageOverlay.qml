@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 
 Item {
     id: studio
@@ -66,6 +68,119 @@ Item {
         patch[key] = val
         studio.api.updateConfigSection(section, patch)
     }
+
+
+    // --- palette options shared by Studio drawer and carousel panel ---
+    property var communityPalettes: []
+    readonly property string paletteEngine: (studio.cfg && studio.cfg.palette && studio.cfg.palette.engine) ? studio.cfg.palette.engine : "noctalia"
+    readonly property bool paletteOnCarousel: !!(studio.cfg && studio.cfg.palette && studio.cfg.palette.showOnCarousel)
+
+    function paletteKey(engine) {
+        return engine === "noctalia" ? "noctaliaScheme"
+             : engine === "matugen" ? "matugenScheme"
+             : engine === "pywal" ? "pywalBackend" : "wallustPalette"
+    }
+    function paletteDefault(engine) {
+        return engine === "noctalia" ? "previous"
+             : engine === "matugen" ? "scheme-tonal-spot"
+             : engine === "pywal" ? "wal" : "auto"
+    }
+    function paletteLabel(engine) {
+        return engine === "noctalia" ? "Wallpaper scheme (Noctalia)"
+             : engine === "matugen" ? "Scheme (matugen)"
+             : engine === "pywal" ? "Backend (pywal)" : "Palette (wallust)"
+    }
+    function paletteOptions(engine) {
+        if (engine === "noctalia") {
+            let opts = [
+                {key:"previous",       label:"Previous (restore)"},
+                {key:"vibrant",        label:"Vibrant"},
+                {key:"faithful",       label:"Faithful"},
+                {key:"soft",           label:"Soft"},
+                {key:"muted",          label:"Muted"},
+                {key:"dysfunctional",  label:"Dysfunctional"},
+                {key:"m3-tonal-spot",  label:"M3 Tonal Spot"},
+                {key:"m3-content",     label:"M3 Content"},
+                {key:"m3-fruit-salad", label:"M3 Fruit Salad"},
+                {key:"m3-rainbow",     label:"M3 Rainbow"},
+                {key:"m3-monochrome",  label:"M3 Monochrome"}
+            ]
+            for (let i = 0; i < studio.communityPalettes.length; i++)
+                opts.push({key: "community:" + studio.communityPalettes[i],
+                           label: "Community: " + studio.communityPalettes[i]})
+            return opts
+        }
+        if (engine === "matugen") return [
+            {key:"scheme-tonal-spot", label:"Tonal Spot"},
+            {key:"scheme-vibrant",    label:"Vibrant"},
+            {key:"scheme-expressive", label:"Expressive"},
+            {key:"scheme-fidelity",   label:"Fidelity"},
+            {key:"scheme-content",    label:"Content"},
+            {key:"scheme-neutral",    label:"Neutral"},
+            {key:"scheme-monochrome", label:"Monochrome"},
+            {key:"scheme-rainbow",    label:"Rainbow"},
+            {key:"scheme-fruit-salad",label:"Fruit Salad"},
+            {key:"scheme-smart",      label:"Smart"}
+        ]
+        if (engine === "pywal") return [
+            {key:"wal",              label:"wal (default)"},
+            {key:"colorthief",       label:"colorthief"},
+            {key:"fast_colorthief",  label:"fast_colorthief"},
+            {key:"modern_colorthief",label:"modern_colorthief"},
+            {key:"okthief",          label:"okthief"},
+            {key:"colorz",           label:"colorz"},
+            {key:"haishoku",         label:"haishoku"},
+            {key:"schemer2",         label:"schemer2"},
+            {key:"random",           label:"Random"}
+        ]
+        return [
+            {key:"auto",             label:"Auto (by mode)"},
+            {key:"dark16",           label:"Dark16"},
+            {key:"darkcomp16",       label:"DarkComp16"},
+            {key:"ansidark16",       label:"AnsiDark16"},
+            {key:"harddark16",       label:"HardDark16"},
+            {key:"harddarkcomp16",   label:"HardDarkComp16"},
+            {key:"softdark16",       label:"SoftDark16"},
+            {key:"softdarkcomp16",   label:"SoftDarkComp16"},
+            {key:"light16",          label:"Light16"},
+            {key:"lightcomp16",      label:"LightComp16"},
+            {key:"softlight16",      label:"SoftLight16"},
+            {key:"softlightcomp16",  label:"SoftLightComp16"}
+        ]
+    }
+
+    // Apply the configured palette to the current wallpaper right away,
+    // without waiting for a wallpaper change. Config must be saved first:
+    // the tool reads config.json from disk.
+    function applyPaletteNow() {
+        if (!studio.api) return
+        const wp = studio.api.currentWallPath || studio.api.centeredWallPath
+        if (!wp) return
+        Quickshell.execDetached(["sh", "-c",
+            'exec python3 "$HOME/.local/bin/noctwall-palette" "$1"',
+            "noctwall-palette", wp])
+    }
+
+    Process {
+        id: communityProc
+        command: ["sh", "-c", "ls -1 \"$HOME/.local/state/noctalia/community-palettes\" 2>/dev/null"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let names = []
+                const lines = text.split("\n")
+                for (let i = 0; i < lines.length; i++) {
+                    let n = lines[i].trim()
+                    if (n.endsWith(".json")) {
+                        try { n = decodeURIComponent(n.slice(0, -5)) } catch (e) { n = n.slice(0, -5) }
+                        if (n) names.push(n)
+                    }
+                }
+                names.sort()
+                studio.communityPalettes = names
+            }
+        }
+    }
+    Component.onCompleted: communityProc.running = true
 
     function togglePlugin(pluginId) {
         if (!studio.api) return
@@ -245,6 +360,7 @@ Item {
         property string keyName: ""
         property string defaultVal: "random"
         property var options: []
+        property var onSelected: null
 
         readonly property string currentVal: {
             const sec = studio.cfg ? studio.cfg[cRow.sectionName] : null
@@ -293,6 +409,116 @@ Item {
                         onClicked: {
                             studio.setParam(cRow.sectionName, cRow.keyName, modelData.key)
                             if (studio.api) studio.api.saveConfig()
+                            if (cRow.onSelected) cRow.onSelected()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    component DropdownRow: Column {
+        id: dRow
+        property string label: ""
+        property string sectionName: "palette"
+        property string keyName: ""
+        property string defaultVal: ""
+        property var options: []
+        property bool expanded: false
+        property var onSelected: null
+
+        readonly property string currentVal: {
+            const sec = studio.cfg ? studio.cfg[dRow.sectionName] : null
+            return (sec && sec[dRow.keyName] !== undefined) ? sec[dRow.keyName] : dRow.defaultVal
+        }
+        readonly property string currentLabel: {
+            for (let i = 0; i < dRow.options.length; i++)
+                if (dRow.options[i].key === dRow.currentVal) return dRow.options[i].label
+            return dRow.currentVal
+        }
+
+        width: parent ? parent.width : 308
+        spacing: 4
+
+        Text {
+            text: dRow.label
+            color: "#9aa3ba"
+            font.pixelSize: 10
+        }
+
+        Rectangle {
+            width: parent.width
+            height: 26
+            radius: 8
+            color: "#1b1e28"
+            border.width: 1
+            border.color: dRow.expanded ? studio.accentCol : Qt.rgba(1, 1, 1, 0.14)
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                text: dRow.currentLabel
+                color: "#ffffff"
+                font.pixelSize: 11
+            }
+            Text {
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                text: dRow.expanded ? "\u25b2" : "\u25bc"
+                color: "#9aa3ba"
+                font.pixelSize: 9
+            }
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: dRow.expanded = !dRow.expanded
+            }
+        }
+
+        Rectangle {
+            visible: dRow.expanded
+            width: parent.width
+            height: Math.min(182, dRow.options.length * 26)
+            radius: 8
+            color: "#141722"
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.14)
+            clip: true
+            ListView {
+                anchors.fill: parent
+                anchors.margins: 2
+                model: dRow.options
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool active: dRow.currentVal === modelData.key
+                    width: ListView.view.width
+                    height: 26
+                    radius: 6
+                    color: active
+                        ? Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.28)
+                        : "transparent"
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: active ? "#ffffff" : "#c6cbda"
+                        font.pixelSize: 11
+                        font.weight: active ? Font.DemiBold : Font.Normal
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        preventStealing: true
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            studio.setParam(dRow.sectionName, dRow.keyName, modelData.key)
+                            if (studio.api) studio.api.saveConfig()
+                            dRow.expanded = false
+                            if (dRow.onSelected) dRow.onSelected()
                         }
                     }
                 }
@@ -456,6 +682,107 @@ Item {
                             onCanceled: studio.sliderDragging = false
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Palette panel on the main carousel (left edge), toggled from Studio.
+    // Selecting anything applies the palette immediately.
+    Rectangle {
+        id: palettePanel
+        visible: studio.paletteOnCarousel && !studio.isOpen
+        anchors.left: parent.left
+        anchors.leftMargin: 18
+        anchors.verticalCenter: parent.verticalCenter
+        width: 252
+        height: paletteCol.implicitHeight + 24
+        radius: 14
+        color: "#e612141a"
+        border.width: 1
+        border.color: Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.50)
+        z: 9
+
+        MouseArea {
+            anchors.fill: parent
+            onWheel: (e) => { e.accepted = true }
+        }
+
+        Column {
+            id: paletteCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 12
+            spacing: 8
+
+            Text {
+                text: "PALETTE"
+                color: "#9aa3ba"
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.2
+            }
+
+            CycleRow {
+                label: "Engine"
+                sectionName: "palette"
+                keyName: "engine"
+                defaultVal: "noctalia"
+                onSelected: studio.applyPaletteNow()
+                options: [
+                    {key:"noctalia", label:"Noctalia"},
+                    {key:"matugen",  label:"matugen"},
+                    {key:"pywal",    label:"pywal"},
+                    {key:"wallust",  label:"wallust"}
+                ]
+            }
+
+            CycleRow {
+                label: "Mode"
+                sectionName: "palette"
+                keyName: "mode"
+                defaultVal: "auto"
+                onSelected: studio.applyPaletteNow()
+                options: [
+                    {key:"auto",  label:"Auto"},
+                    {key:"dark",  label:"Dark"},
+                    {key:"light", label:"Light"}
+                ]
+            }
+
+            DropdownRow {
+                label: studio.paletteLabel(studio.paletteEngine)
+                sectionName: "palette"
+                keyName: studio.paletteKey(studio.paletteEngine)
+                defaultVal: studio.paletteDefault(studio.paletteEngine)
+                options: studio.paletteOptions(studio.paletteEngine)
+                onSelected: studio.applyPaletteNow()
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 26
+                radius: 8
+                color: applyMouse.containsMouse
+                    ? Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.35)
+                    : Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.18)
+                border.width: 1
+                border.color: Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.55)
+                Text {
+                    anchors.centerIn: parent
+                    text: "Apply"
+                    color: "#ffffff"
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+                MouseArea {
+                    id: applyMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: studio.applyPaletteNow()
                 }
             }
         }
@@ -735,23 +1062,48 @@ Item {
                     ]
                 }
 
-                CycleRow {
-                    label: "matugen scheme"
+                DropdownRow {
+                    label: studio.paletteLabel(studio.paletteEngine)
                     sectionName: "palette"
-                    keyName: "matugenScheme"
-                    defaultVal: "scheme-tonal-spot"
-                    options: [
-                        {key:"scheme-tonal-spot", label:"Tonal Spot"},
-                        {key:"scheme-vibrant",    label:"Vibrant"},
-                        {key:"scheme-expressive", label:"Expressive"},
-                        {key:"scheme-fidelity",   label:"Fidelity"},
-                        {key:"scheme-content",    label:"Content"},
-                        {key:"scheme-neutral",    label:"Neutral"},
-                        {key:"scheme-monochrome", label:"Monochrome"},
-                        {key:"scheme-rainbow",    label:"Rainbow"},
-                        {key:"scheme-fruit-salad",label:"Fruit Salad"},
-                        {key:"scheme-smart",      label:"Smart"}
-                    ]
+                    keyName: studio.paletteKey(studio.paletteEngine)
+                    defaultVal: studio.paletteDefault(studio.paletteEngine)
+                    options: studio.paletteOptions(studio.paletteEngine)
+                }
+
+                Row {
+                    spacing: 8
+                    Rectangle {
+                        width: 16; height: 16; radius: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: studio.paletteOnCarousel
+                            ? Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.35)
+                            : "#1b1e28"
+                        border.width: 1
+                        border.color: studio.paletteOnCarousel ? studio.accentCol : Qt.rgba(1, 1, 1, 0.25)
+                        Text {
+                            anchors.centerIn: parent
+                            visible: studio.paletteOnCarousel
+                            text: "\u2713"
+                            color: "#ffffff"
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                studio.setParam("palette", "showOnCarousel", !studio.paletteOnCarousel)
+                                if (studio.api) studio.api.saveConfig()
+                            }
+                        }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Show palette options on carousel"
+                        color: "#c6cbda"
+                        font.pixelSize: 11
+                    }
                 }
 
                 Text {
@@ -823,7 +1175,7 @@ Item {
                         font.pixelSize: 11
                         clip: true
                         selectByMouse: true
-                        text: (studio.pth && studio.pth.randomSubdir) ? studio.pth.randomSubdir : ""
+                        text: (studio.pth && studio.pth.randomSubdir) ? studio.pth.randomSubdir : "UltraDual"
                         onEditingFinished: {
                             studio.setParam("paths", "randomSubdir", text)
                             if (studio.api) studio.api.refocusStage()

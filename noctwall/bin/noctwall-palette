@@ -41,6 +41,17 @@ MATUGEN_SCHEMES = ("scheme-tonal-spot", "scheme-vibrant", "scheme-expressive",
                    "scheme-fidelity", "scheme-content", "scheme-neutral",
                    "scheme-monochrome", "scheme-rainbow",
                    "scheme-fruit-salad", "scheme-smart")
+# Noctalia's native wallpaper generator schemes (docs.noctalia.dev theming);
+# "previous" keeps the restore-whatever-was-active behaviour.
+NOCTALIA_SCHEMES = ("previous", "vibrant", "faithful", "soft", "muted",
+                    "dysfunctional", "m3-tonal-spot", "m3-content",
+                    "m3-fruit-salad", "m3-rainbow", "m3-monochrome")
+PYWAL_BACKENDS = ("wal", "colorthief", "fast_colorthief", "modern_colorthief",
+                  "okthief", "colorz", "haishoku", "schemer2", "random")
+WALLUST_PALETTES = ("auto", "dark16", "darkcomp16", "ansidark16",
+                    "harddark16", "harddarkcomp16", "softdark16",
+                    "softdarkcomp16", "light16", "lightcomp16",
+                    "softlight16", "softlightcomp16")
 PALETTE_NAME = "NoctWall"
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -72,7 +83,9 @@ def config_path():
 
 def load_palette_cfg():
     cfg = {"engine": "noctalia", "mode": "auto",
-           "matugenScheme": "scheme-tonal-spot"}
+           "matugenScheme": "scheme-tonal-spot",
+           "noctaliaScheme": "previous", "pywalBackend": "wal",
+           "wallustPalette": "auto"}
     try:
         with open(config_path(), encoding="utf-8") as fh:
             section = json.load(fh).get("palette") or {}
@@ -82,6 +95,14 @@ def load_palette_cfg():
             cfg["mode"] = section["mode"]
         if section.get("matugenScheme") in MATUGEN_SCHEMES:
             cfg["matugenScheme"] = section["matugenScheme"]
+        ns = section.get("noctaliaScheme")
+        if ns in NOCTALIA_SCHEMES or (isinstance(ns, str)
+                and ns.startswith("community:") and 10 < len(ns) < 80):
+            cfg["noctaliaScheme"] = ns
+        if section.get("pywalBackend") in PYWAL_BACKENDS:
+            cfg["pywalBackend"] = section["pywalBackend"]
+        if section.get("wallustPalette") in WALLUST_PALETTES:
+            cfg["wallustPalette"] = section["wallustPalette"]
     except (OSError, ValueError, AttributeError):
         pass
     return cfg
@@ -286,13 +307,14 @@ def gen_matugen(image, mode, scheme="scheme-tonal-spot"):
     return variant_from_matugen(colors, mode)
 
 
-def gen_pywal(image, mode):
-    cmd = ["wal", "-i", image, "-n", "-s", "-t", "-e", "-q"]
+def gen_pywal(image, mode, backend="wal"):
+    cmd = ["wal", "-i", image, "-n", "-s", "-t", "-e", "-q",
+           "--backend", backend]
     if mode == "light":
         cmd.append("-l")
     res = run(cmd)
     if res.returncode != 0:
-        raise RuntimeError(f"wal exited {res.returncode}: {res.stderr.strip()[:300]}")
+        raise RuntimeError(f"wal --backend {backend} exited {res.returncode}: {(res.stderr.strip() or res.stdout.strip())[:300]}")
     cache = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"), "wal", "colors.json")
     with open(cache, encoding="utf-8") as fh:
         data = json.load(fh)
@@ -305,8 +327,9 @@ def gen_pywal(image, mode):
     return variant_from_ansi(ansi16, bg, fg)
 
 
-def gen_wallust(image, mode):
-    palette = "light16" if mode == "light" else "dark16"
+def gen_wallust(image, mode, palette="auto"):
+    if palette == "auto":
+        palette = "light16" if mode == "light" else "dark16"
     cmd = ["wallust", "--skip-sequences", "--skip-templates", "--no-hooks",
            "run", "-p", palette, "--print-scheme", image]
     res = run(cmd)
@@ -443,6 +466,25 @@ def restore_previous_scheme():
         log(f"restoring previous scheme failed: {exc}")
 
 
+def refresh_openrgb_default(image):
+    """OpenRGB mode 0 (Default) follows the colour scheme: after a scheme
+    change, re-sync it so e.g. monochrome lighting stays monochrome. The
+    sync tool reads Noctalia's kitty template, so give templates a moment
+    to regenerate first."""
+    try:
+        state = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"),
+                             "noctwall", "openrgb", "g213-mode")
+        with open(state, encoding="utf-8") as fh:
+            if fh.read().strip() != "0":
+                return
+        sync = os.path.expanduser("~/.local/bin/noctwall-openrgb-sync")
+        if os.path.exists(sync):
+            time.sleep(0.6)
+            run([sys.executable, sync, "--image", image], timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def apply_to_noctalia(cfg_mode, mode):
     if not shutil.which("noctalia"):
         log("noctalia binary not found; palette file written but not selected")
@@ -462,13 +504,56 @@ def apply_to_noctalia(cfg_mode, mode):
 
 
 def main(argv):
+    force = "--force" in argv
+    preview = "--preview" in argv
+    argv = [a for a in argv if a not in ("--force", "--preview")]
     if len(argv) != 2 or argv[1] in ("-h", "--help"):
         print(__doc__)
         return 0 if len(argv) == 2 else 2
     image = os.path.expanduser(argv[1])
     cfg = load_palette_cfg()
     engine = cfg["engine"]
+    if preview:
+        # Print the 5 accent colours this image would produce under the
+        # current engine/scheme, without applying anything. Used by the
+        # OpenRGB Default mode for live carousel preview.
+        try:
+            if engine == "noctalia":
+                raise RuntimeError("native engine has no preview")
+            variant_key = {"matugen": cfg["matugenScheme"],
+                           "pywal": cfg["pywalBackend"],
+                           "wallust": cfg["wallustPalette"]}[engine]
+            variant = GENERATORS[engine](image, resolve_mode(cfg["mode"]),
+                                         variant_key)
+            bright = list(variant.get("terminal", {}).get("bright", {}).values())
+            cols = [variant["primary"], variant["secondary"],
+                    variant["tertiary"],
+                    bright[4] if len(bright) > 4 else variant["on_surface"],
+                    bright[6] if len(bright) > 6 else variant["on_surface"]]
+            print(json.dumps(cols))
+        except Exception:
+            print("[]")
+        return 0
     if engine == "noctalia":
+        scheme = cfg["noctaliaScheme"]
+        if scheme != "previous":
+            if scheme.startswith("community:"):
+                kind, name = "community", scheme[len("community:"):]
+            else:
+                kind, name = "wallpaper", scheme
+            if current_scheme() != f"{kind} {name}":
+                try:
+                    res = run(["noctalia", "msg", "color-scheme-set",
+                               kind, name], timeout=10)
+                    if res.returncode == 0:
+                        log(f"native engine: {kind} scheme '{name}'")
+                        refresh_openrgb_default(image)
+                    else:
+                        log(f"setting {kind} scheme '{name}' failed "
+                            f"({res.returncode})")
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    log(f"setting {kind} scheme failed: {exc}")
+            return 0
         restore_previous_scheme()
         return 0
     if not os.path.isfile(image):
@@ -490,6 +575,10 @@ def main(argv):
     except OSError:
         pass
 
+    variant_key = {"matugen": cfg["matugenScheme"],
+                   "pywal": cfg["pywalBackend"],
+                   "wallust": cfg["wallustPalette"]}[engine]
+
     # The picker (WallpaperFx) and backend-set.sh both invoke this tool for
     # the same wallpaper change; skip an identical successful run moments
     # later instead of regenerating the same palette twice.
@@ -498,9 +587,9 @@ def main(argv):
     try:
         with open(state_path, encoding="utf-8") as fh:
             last = json.load(fh)
-        if (last.get("image") == image and last.get("engine") == engine
+        if (not force and last.get("image") == image and last.get("engine") == engine
                 and last.get("mode") == cfg["mode"]
-                and last.get("scheme") == cfg["matugenScheme"]
+                and last.get("scheme") == variant_key
                 and time.time() - float(last.get("ts", 0)) < 20):
             if lock_file:
                 lock_file.close()
@@ -510,16 +599,17 @@ def main(argv):
 
     try:
         mode = resolve_mode(cfg["mode"])
-        variant = GENERATORS[engine](image, mode, cfg["matugenScheme"]) if engine == "matugen" else GENERATORS[engine](image, mode)
+        variant = GENERATORS[engine](image, mode, variant_key)
         path = write_palette(variant)
         apply_to_noctalia(cfg["mode"], mode)
-        extra = f", {cfg['matugenScheme']}" if engine == "matugen" else ""
+        refresh_openrgb_default(image)
+        extra = f", {variant_key}"
         log(f"{engine} ({mode}{extra}) palette from {image} -> {path}")
         try:
             os.makedirs(os.path.dirname(state_path), exist_ok=True)
             with open(state_path, "w", encoding="utf-8") as fh:
                 json.dump({"image": image, "engine": engine,
-                           "mode": cfg["mode"], "scheme": cfg["matugenScheme"],
+                           "mode": cfg["mode"], "scheme": variant_key,
                            "ts": time.time()}, fh)
         except OSError:
             pass

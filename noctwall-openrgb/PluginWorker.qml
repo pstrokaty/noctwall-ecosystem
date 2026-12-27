@@ -8,6 +8,9 @@ Item {
 
     readonly property string pluginDir: Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "")
     readonly property string syncBin: worker.pluginDir + "/bin/noctwall-openrgb-sync"
+    // Always via python3: the file may lose its executable bit (e.g. after
+    // being edited through the GitHub API), which silently breaks sync.
+    readonly property var syncCmd: ["python3", worker.syncBin]
     readonly property string cacheDir: (worker.api ? worker.api.home : Quickshell.env("HOME")) + "/.cache/noctwall/openrgb"
     readonly property string modesJsonPath: worker.cacheDir + "/g213-modes.json"
 
@@ -63,7 +66,7 @@ Item {
     }
 
     function runSync(args) {
-        syncProc.command = [worker.syncBin].concat(args)
+        syncProc.command = worker.syncCmd.concat(args)
         syncProc.running = false
         syncProc.running = true
     }
@@ -91,7 +94,7 @@ Item {
         onTriggered: {
             const m = worker.activeModeObj()
             const cols = worker.editorOpen ? worker.editorColors : ((m && m.colors) || [])
-            tuneProc.command = [worker.syncBin, "--set-tune", String(worker.sat), String(worker.val), "--preview-colors", cols.join(",")]
+            tuneProc.command = worker.syncCmd.concat(["--set-tune", String(worker.sat), String(worker.val), "--preview-colors", cols.join(",")])
             tuneProc.running = false
             tuneProc.running = true
         }
@@ -104,7 +107,7 @@ Item {
     }
     function previewColors(cols) {
         if (!cols || cols.length < 5) return
-        previewProc.command = [worker.syncBin, "--preview-colors", cols.slice(0, 5).join(",")]
+        previewProc.command = worker.syncCmd.concat(["--preview-colors", cols.slice(0, 5).join(",")])
         previewProc.running = false
         previewProc.running = true
     }
@@ -133,7 +136,7 @@ Item {
     Process {
         id: warmRgbProc
         environment: ({ NOCTWALL_OPENRGB_DIR: worker.pluginDir })
-        command: [worker.syncBin, "--warm", worker.api ? worker.api.wallsDir : ""]
+        command: worker.syncCmd.concat(["--warm", worker.api ? worker.api.wallsDir : ""])
     }
 
     function cycleMode(delta) {
@@ -151,7 +154,7 @@ Item {
         const m = worker.activeModeObj()
         worker.editorColors = (m && m.colors && m.colors.length >= 5) ? m.colors.slice(0, 5) : ["#7aa2f7", "#bb9af7", "#f7768e", "#e0af68", "#7dcfff"]
         worker.editorZone = 0
-        worker.editorName = "Custom #" + (Math.max(0, worker.modes.length - 6) + 1)
+        worker.editorName = "Custom #" + (Math.max(0, worker.modes.length - 7) + 1)
         worker.editorOpen = true
         if (worker.api) worker.api.editorOpen = true
     }
@@ -187,7 +190,7 @@ Item {
     function saveEditorProfile() {
         const wp = worker.api ? worker.api.centeredWallPath : ""
         if (!wp) return
-        const nm = worker.editorName.trim() || ("Custom #" + (Math.max(0, worker.modes.length - 6) + 1))
+        const nm = worker.editorName.trim() || ("Custom #" + (Math.max(0, worker.modes.length - 7) + 1))
         let args = ["--add-custom", wp, nm, worker.editorColors.join(",")]
         worker.editorOpen = false
         if (worker.api) {
@@ -199,7 +202,7 @@ Item {
 
     function deleteActiveCustom() {
         const wp = worker.api ? worker.api.centeredWallPath : ""
-        if (!wp || worker.modeIdx < 6) return
+        if (!wp || worker.modeIdx < 7) return
         let args = ["--del-custom", wp, String(worker.modeIdx)]
         worker.runSync(args)
     }
@@ -215,7 +218,7 @@ Item {
         repeat: false
         onTriggered: {
             const wp = worker.api ? worker.api.currentWallPath : ""
-            startupSyncProc.command = [worker.syncBin, "--wait"].concat(wp ? ["--image", wp] : [])
+            startupSyncProc.command = worker.syncCmd.concat(["--wait"]).concat(wp ? ["--image", wp] : [])
             startupSyncProc.running = false
             startupSyncProc.running = true
         }
@@ -280,13 +283,13 @@ Item {
         target: worker.api
         ignoreUnknownSignals: true
         function onWallpaperApplied(wp) {
-            applyProc.command = [worker.syncBin, "--image", wp]
+            applyProc.command = worker.syncCmd.concat(["--image", wp])
             applyProc.running = false
             applyProc.running = true
         }
         function onPickerClosed(applied) {
             if (!applied && worker.api && worker.api.currentWallPath) {
-                applyProc.command = [worker.syncBin, "--image", worker.api.currentWallPath]
+                applyProc.command = worker.syncCmd.concat(["--image", worker.api.currentWallPath])
                 applyProc.running = false
                 applyProc.running = true
             }
