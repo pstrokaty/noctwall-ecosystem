@@ -525,8 +525,11 @@ def main(argv):
                            "wallust": cfg["wallustPalette"]}[engine]
             variant = GENERATORS[engine](image, resolve_mode(cfg["mode"]),
                                          variant_key)
-            cols = [variant[k] for k in
-                    ("primary", "secondary", "tertiary", "hover", "on_surface")]
+            bright = variant.get("terminal", {}).get("bright", [])
+            cols = [variant["primary"], variant["secondary"],
+                    variant["tertiary"],
+                    bright[4] if len(bright) > 4 else variant["on_surface"],
+                    bright[6] if len(bright) > 6 else variant["on_surface"]]
             print(json.dumps(cols))
         except Exception:
             print("[]")
