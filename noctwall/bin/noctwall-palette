@@ -312,7 +312,7 @@ def gen_pywal(image, mode, backend="wal"):
         cmd.append("-l")
     res = run(cmd)
     if res.returncode != 0:
-        raise RuntimeError(f"wal exited {res.returncode}: {res.stderr.strip()[:300]}")
+        raise RuntimeError(f"wal --backend {backend} exited {res.returncode}: {(res.stderr.strip() or res.stdout.strip())[:300]}")
     cache = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"), "wal", "colors.json")
     with open(cache, encoding="utf-8") as fh:
         data = json.load(fh)
