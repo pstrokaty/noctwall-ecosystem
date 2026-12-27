@@ -302,7 +302,7 @@ Item {
         function prev(): string { worker.cycleMode(-1); return "prev" }
         function sync(): string {
             const wp = worker.api ? worker.api.currentWallPath : ""
-            worker.runSync(wp ? ["--image", wp]) : [])
+            worker.runSync(wp ? ["--image", wp] : [])
             return "synced"
         }
     }
