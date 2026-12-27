@@ -148,8 +148,11 @@ each wallpaper change and hand the result to Noctalia as a custom palette
   to `~/.cache/noctwall/palette.log` and keeps the native palette.
 - Scope is the Noctalia palette only: matugen templates and wallust
   templates are not run (pywal still writes its usual `~/.cache/wal/` files).
-  To go back to native generation, set the engine to `noctalia` in Studio
-  and re-pick a colour scheme in Noctalia's settings.
+  To go back, set the engine to `noctalia` in Studio: on the next wallpaper
+  change NoctWall restores whichever palette source was active before
+  (recorded in `~/.cache/noctwall/previous-scheme.txt`), e.g. wallpaper
+  generation or a community palette. Note the `pywal` engine also refreshes
+  `~/.cache/wal/`, which tools like pywalfox can pick up.
 
 ---
 

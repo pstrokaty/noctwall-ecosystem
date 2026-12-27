@@ -23,6 +23,7 @@ STUBS = {
 import os, sys
 with open(os.environ["CALLS"], "a") as fh: fh.write("noctalia " + " ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1:] == ["msg", "theme-mode-get"]: print(os.environ.get("STUB_MODE", "dark"))
+if sys.argv[1:] == ["msg", "color-scheme-get"]: print(os.environ.get("STUB_SCHEME", "wallpaper vibrant"))
 """,
     "matugen": """#!/usr/bin/env python3
 import json, os, sys
@@ -73,7 +74,7 @@ class PaletteTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_tool(self, engine, mode="auto", stub_mode="dark", path=None):
+    def run_tool(self, engine, mode="auto", stub_mode="dark", path=None, stub_scheme="wallpaper vibrant"):
         cfg = self.home / ".config" / "noctwall" / "config.json"
         cfg.write_text(json.dumps({"palette": {"engine": engine, "mode": mode}}))
         env = dict(os.environ)
@@ -83,6 +84,7 @@ class PaletteTest(unittest.TestCase):
             "XDG_CACHE_HOME": str(self.home / ".cache"),
             "CALLS": str(self.calls),
             "STUB_MODE": stub_mode,
+            "STUB_SCHEME": stub_scheme,
             "PATH": path if path is not None else f"{self.bin}:{os.environ['PATH']}",
         })
         env.pop("NOCTWALL_CONFIG", None)
@@ -101,7 +103,8 @@ class PaletteTest(unittest.TestCase):
     def test_native_engine_is_noop(self):
         self.run_tool("noctalia")
         self.assertIsNone(self.palette())
-        self.assertEqual(self.calls_text(), "")
+        # only checks whether our custom palette needs handing back
+        self.assertNotIn("color-scheme-set", self.calls_text())
 
     def test_missing_tool_falls_back(self):
         self.run_tool("matugen", path="/usr/bin:/bin")
@@ -148,6 +151,27 @@ class PaletteTest(unittest.TestCase):
         self.run_tool("wallust", stub_mode="light")
         self.assertIn("light16", self.calls_text())
         self.assertNotIn("theme-mode-set", self.calls_text())
+
+    def test_schema_matches_noctalia_format2(self):
+        self.run_tool("wallust")
+        pal = self.palette()
+        roles = {"primary", "on_primary", "secondary", "on_secondary",
+                 "tertiary", "on_tertiary", "error", "on_error", "surface",
+                 "on_surface", "surface_container", "on_surface_variant",
+                 "outline_variant", "shadow", "hover", "on_hover", "terminal"}
+        for variant in ("dark", "light"):
+            self.assertEqual(set(pal[variant]), roles)
+            term = pal[variant]["terminal"]
+            self.assertEqual(set(term), {"normal", "bright", "foreground",
+                                         "background", "selection_fg",
+                                         "selection_bg", "cursor_text", "cursor"})
+
+    def test_native_engine_restores_previous_scheme(self):
+        self.run_tool("matugen")  # records 'wallpaper vibrant', selects custom
+        self.calls.write_text("")
+        self.run_tool("noctalia", stub_scheme="custom NoctWall")
+        self.assertIn("noctalia msg color-scheme-set wallpaper vibrant",
+                      self.calls_text())
 
     def test_generator_failure_keeps_native(self):
         stub = self.bin / "matugen"

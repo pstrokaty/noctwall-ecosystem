@@ -189,6 +189,7 @@ def variant_from_ansi(ansi16, bg, fg):
         "surface_container": surface_variant,
         "on_surface_variant": readable(blend(fg, bg, 0.25), surface_variant),
         "outline_variant": blend(bg, fg, 0.38),
+        "shadow": blend(bg, "#000000", 0.45),
         "hover": hover,
         "on_hover": readable(on_surface, hover),
         "terminal": terminal_block(bg, on_surface, primary, primary,
@@ -240,6 +241,7 @@ def variant_from_matugen(colors, mode):
         "surface_container": surface_variant,
         "on_surface_variant": pick("on_surface_variant") or readable(on_surface, surface_variant),
         "outline_variant": pick("outline", "outline_variant") or blend(surface, on_surface, 0.38),
+        "shadow": pick("shadow", "scrim") or blend(surface, "#000000", 0.45),
         "hover": hover,
         "on_hover": readable(on_surface, hover),
         "terminal": terminal_block(surface, on_surface, primary, primary,
@@ -330,7 +332,8 @@ FORMAT1_KEYS = {
     "surface": "mSurface", "on_surface": "mOnSurface",
     "surface_container": "mSurfaceVariant",
     "on_surface_variant": "mOnSurfaceVariant",
-    "outline_variant": "mOutline", "hover": "mHover", "on_hover": "mOnHover",
+    "outline_variant": "mOutline", "shadow": "mShadow",
+    "hover": "mHover", "on_hover": "mOnHover",
 }
 FORMAT1_TERMINAL = {"cursor_text": "cursorText", "selection_bg": "selectionBg",
                     "selection_fg": "selectionFg"}
@@ -339,7 +342,6 @@ FORMAT1_TERMINAL = {"cursor_text": "cursorText", "selection_bg": "selectionBg",
 def variant_format1(variant):
     """Same colours in the pre-5.5 m* format, for the v4 colorschemes/ path."""
     out = {FORMAT1_KEYS[k]: v for k, v in variant.items() if k in FORMAT1_KEYS}
-    out["mShadow"] = blend(variant["surface"], "#000000", 0.45)
     term = variant["terminal"]
     out["terminal"] = {FORMAT1_TERMINAL.get(k, k): v for k, v in term.items()}
     return out
@@ -371,10 +373,65 @@ def write_palette(variant):
     return payloads[0][0]
 
 
+def previous_scheme_path():
+    return os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"), "noctwall",
+                        "previous-scheme.txt")
+
+
+def current_scheme():
+    """e.g. 'wallpaper vibrant', 'community Lilac AMOLED', 'custom NoctWall'."""
+    if not shutil.which("noctalia"):
+        return None
+    try:
+        res = run(["noctalia", "msg", "color-scheme-get"], timeout=5)
+        scheme = res.stdout.strip()
+        return scheme or None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def remember_previous_scheme():
+    scheme = current_scheme()
+    if scheme and scheme != f"custom {PALETTE_NAME}":
+        try:
+            path = previous_scheme_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(scheme + "\n")
+        except OSError:
+            pass
+
+
+def restore_previous_scheme():
+    """Engine back to native: hand the palette source back to whatever was
+    active before NoctWall's custom palette took over (e.g. wallpaper)."""
+    if current_scheme() != f"custom {PALETTE_NAME}":
+        return
+    try:
+        with open(previous_scheme_path(), encoding="utf-8") as fh:
+            scheme = fh.read().strip()
+    except OSError:
+        scheme = ""
+    if not scheme:
+        log("native engine restored but no previous scheme recorded; "
+            "leaving custom NoctWall palette selected")
+        return
+    try:
+        res = run(["noctalia", "msg", "color-scheme-set"] + scheme.split(None, 1),
+                  timeout=10)
+        if res.returncode == 0:
+            log(f"native engine: restored previous scheme '{scheme}'")
+        else:
+            log(f"restoring scheme '{scheme}' failed ({res.returncode})")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(f"restoring previous scheme failed: {exc}")
+
+
 def apply_to_noctalia(cfg_mode, mode):
     if not shutil.which("noctalia"):
         log("noctalia binary not found; palette file written but not selected")
         return
+    remember_previous_scheme()
     try:
         res = run(["noctalia", "msg", "color-scheme-set", "custom", PALETTE_NAME], timeout=10)
         if res.returncode != 0:
@@ -396,6 +453,7 @@ def main(argv):
     cfg = load_palette_cfg()
     engine = cfg["engine"]
     if engine == "noctalia":
+        restore_previous_scheme()
         return 0
     if not os.path.isfile(image):
         log(f"{engine}: image not found: {image}")
