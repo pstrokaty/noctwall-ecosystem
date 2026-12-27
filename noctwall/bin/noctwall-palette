@@ -479,12 +479,36 @@ def main(argv):
     except OSError:
         pass
 
+    # The picker (WallpaperFx) and backend-set.sh both invoke this tool for
+    # the same wallpaper change; skip an identical successful run moments
+    # later instead of regenerating the same palette twice.
+    state_path = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"),
+                              "noctwall", "palette-last.json")
+    try:
+        with open(state_path, encoding="utf-8") as fh:
+            last = json.load(fh)
+        if (last.get("image") == image and last.get("engine") == engine
+                and last.get("mode") == cfg["mode"]
+                and time.time() - float(last.get("ts", 0)) < 20):
+            if lock_file:
+                lock_file.close()
+            return 0
+    except (OSError, ValueError, TypeError):
+        pass
+
     try:
         mode = resolve_mode(cfg["mode"])
         variant = GENERATORS[engine](image, mode)
         path = write_palette(variant)
         apply_to_noctalia(cfg["mode"], mode)
         log(f"{engine} ({mode}) palette from {image} -> {path}")
+        try:
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            with open(state_path, "w", encoding="utf-8") as fh:
+                json.dump({"image": image, "engine": engine,
+                           "mode": cfg["mode"], "ts": time.time()}, fh)
+        except OSError:
+            pass
     except Exception as exc:  # never break a wallpaper change
         log(f"{engine}: failed, keeping native Noctalia palette: {exc}")
     finally:

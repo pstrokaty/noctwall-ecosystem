@@ -173,6 +173,12 @@ class PaletteTest(unittest.TestCase):
         self.assertIn("noctalia msg color-scheme-set wallpaper vibrant",
                       self.calls_text())
 
+    def test_double_invocation_deduped(self):
+        # WallpaperFx and backend-set.sh both fire for one wallpaper change
+        self.run_tool("matugen")
+        self.run_tool("matugen")
+        self.assertEqual(self.calls_text().count("matugen image"), 1)
+
     def test_generator_failure_keeps_native(self):
         stub = self.bin / "matugen"
         stub.write_text("#!/bin/sh\nexit 3\n")
