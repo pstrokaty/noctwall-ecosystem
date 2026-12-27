@@ -4,8 +4,11 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
 export PATH="$ROOT_DIR/bin:$HOME/.local/bin:$PATH"
 
-NEW=$(realpath "$1")
-[ -n "$NEW" ] || exit 0
+if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+    echo "Usage: $0 /path/to/wallpaper" >&2
+    exit 2
+fi
+NEW=$(realpath -- "$1")
 
 OLD=$(python3 -c '
 import json, os, subprocess

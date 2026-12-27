@@ -3,7 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="$HOME/.local/bin:$PATH"
 
-read -r CFG_DIR CFG_SUB OLD < <(python3 -c '
+IFS=$'\t' read -r CFG_DIR CFG_SUB OLD < <(python3 -c '
 import json, os, subprocess
 cfg_p = os.path.expanduser("~/.config/noctwall/config.json")
 wdir = os.path.expanduser("~/Pictures/Wallpapers")
