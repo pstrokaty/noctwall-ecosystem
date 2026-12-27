@@ -504,6 +504,8 @@ def apply_to_noctalia(cfg_mode, mode):
 
 
 def main(argv):
+    force = "--force" in argv
+    argv = [a for a in argv if a != "--force"]
     if len(argv) != 2 or argv[1] in ("-h", "--help"):
         print(__doc__)
         return 0 if len(argv) == 2 else 2
@@ -563,7 +565,7 @@ def main(argv):
     try:
         with open(state_path, encoding="utf-8") as fh:
             last = json.load(fh)
-        if (last.get("image") == image and last.get("engine") == engine
+        if (not force and last.get("image") == image and last.get("engine") == engine
                 and last.get("mode") == cfg["mode"]
                 and last.get("scheme") == variant_key
                 and time.time() - float(last.get("ts", 0)) < 20):

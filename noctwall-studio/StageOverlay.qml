@@ -759,6 +759,32 @@ Item {
                 options: studio.paletteOptions(studio.paletteEngine)
                 onSelected: studio.applyPaletteNow()
             }
+
+            Rectangle {
+                width: parent.width
+                height: 26
+                radius: 8
+                color: applyMouse.containsMouse
+                    ? Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.35)
+                    : Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.18)
+                border.width: 1
+                border.color: Qt.rgba(studio.accentCol.r, studio.accentCol.g, studio.accentCol.b, 0.55)
+                Text {
+                    anchors.centerIn: parent
+                    text: "Apply"
+                    color: "#ffffff"
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+                MouseArea {
+                    id: applyMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: studio.applyPaletteNow()
+                }
+            }
         }
     }
 
