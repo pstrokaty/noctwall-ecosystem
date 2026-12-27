@@ -480,7 +480,7 @@ def refresh_openrgb_default(image):
         sync = os.path.expanduser("~/.local/bin/noctwall-openrgb-sync")
         if os.path.exists(sync):
             time.sleep(0.6)
-            run([sync, "--image", image], timeout=30)
+            run([sys.executable, sync, "--image", image], timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         pass
 
