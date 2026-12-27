@@ -130,7 +130,7 @@ each wallpaper change and hand the result to Noctalia as a custom palette
 **NoctWall Studio → Palette Generator**, or edit `config.json`:
 
 ```json
-"palette": { "engine": "matugen", "mode": "auto" }
+"palette": { "engine": "matugen", "mode": "auto", "matugenScheme": "scheme-tonal-spot" }
 ```
 
 - **Engines:** `noctalia` (native, default), `matugen` (Material You),
@@ -142,6 +142,10 @@ each wallpaper change and hand the result to Noctalia as a custom palette
   (`paru -S wallust` / `paru -S python-pywal16`).
 - **Mode:** `auto` follows Noctalia's current theme mode; `dark`/`light`
   pin both the generator and Noctalia to that mode.
+- **matugen scheme:** `matugenScheme` picks matugen's `--type` (Studio:
+  Palette Generator → matugen scheme). Default `scheme-tonal-spot` is close
+  to Noctalia's native look; `scheme-expressive`, `scheme-fidelity`,
+  `scheme-rainbow`, `scheme-monochrome` etc. differ visibly.
 - Generators only derive colours: they never set the wallpaper (NoctWall's
   shader transition does that, once) and they run detached, so transitions
   are never blocked. If the chosen tool is missing or fails, NoctWall logs

@@ -74,9 +74,12 @@ class PaletteTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_tool(self, engine, mode="auto", stub_mode="dark", path=None, stub_scheme="wallpaper vibrant"):
+    def run_tool(self, engine, mode="auto", stub_mode="dark", path=None, stub_scheme="wallpaper vibrant", matugen_scheme=None):
         cfg = self.home / ".config" / "noctwall" / "config.json"
-        cfg.write_text(json.dumps({"palette": {"engine": engine, "mode": mode}}))
+        section = {"engine": engine, "mode": mode}
+        if matugen_scheme:
+            section["matugenScheme"] = matugen_scheme
+        cfg.write_text(json.dumps({"palette": section}))
         env = dict(os.environ)
         env.update({
             "HOME": str(self.home),
@@ -172,6 +175,10 @@ class PaletteTest(unittest.TestCase):
         self.run_tool("noctalia", stub_scheme="custom NoctWall")
         self.assertIn("noctalia msg color-scheme-set wallpaper vibrant",
                       self.calls_text())
+
+    def test_matugen_scheme_type(self):
+        self.run_tool("matugen", matugen_scheme="scheme-expressive")
+        self.assertIn("--type scheme-expressive", self.calls_text())
 
     def test_double_invocation_deduped(self):
         # WallpaperFx and backend-set.sh both fire for one wallpaper change

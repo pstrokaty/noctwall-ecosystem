@@ -735,6 +735,25 @@ Item {
                     ]
                 }
 
+                CycleRow {
+                    label: "matugen scheme"
+                    sectionName: "palette"
+                    keyName: "matugenScheme"
+                    defaultVal: "scheme-tonal-spot"
+                    options: [
+                        {key:"scheme-tonal-spot", label:"Tonal Spot"},
+                        {key:"scheme-vibrant",    label:"Vibrant"},
+                        {key:"scheme-expressive", label:"Expressive"},
+                        {key:"scheme-fidelity",   label:"Fidelity"},
+                        {key:"scheme-content",    label:"Content"},
+                        {key:"scheme-neutral",    label:"Neutral"},
+                        {key:"scheme-monochrome", label:"Monochrome"},
+                        {key:"scheme-rainbow",    label:"Rainbow"},
+                        {key:"scheme-fruit-salad",label:"Fruit Salad"},
+                        {key:"scheme-smart",      label:"Smart"}
+                    ]
+                }
+
                 Text {
                     width: parent.width
                     wrapMode: Text.WordWrap

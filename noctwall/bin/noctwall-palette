@@ -37,6 +37,10 @@ import time
 
 ENGINES = ("noctalia", "matugen", "pywal", "wallust")
 MODES = ("auto", "dark", "light")
+MATUGEN_SCHEMES = ("scheme-tonal-spot", "scheme-vibrant", "scheme-expressive",
+                   "scheme-fidelity", "scheme-content", "scheme-neutral",
+                   "scheme-monochrome", "scheme-rainbow",
+                   "scheme-fruit-salad", "scheme-smart")
 PALETTE_NAME = "NoctWall"
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -67,7 +71,8 @@ def config_path():
 
 
 def load_palette_cfg():
-    cfg = {"engine": "noctalia", "mode": "auto"}
+    cfg = {"engine": "noctalia", "mode": "auto",
+           "matugenScheme": "scheme-tonal-spot"}
     try:
         with open(config_path(), encoding="utf-8") as fh:
             section = json.load(fh).get("palette") or {}
@@ -75,6 +80,8 @@ def load_palette_cfg():
             cfg["engine"] = section["engine"]
         if section.get("mode") in MODES:
             cfg["mode"] = section["mode"]
+        if section.get("matugenScheme") in MATUGEN_SCHEMES:
+            cfg["matugenScheme"] = section["matugenScheme"]
     except (OSError, ValueError, AttributeError):
         pass
     return cfg
@@ -261,13 +268,17 @@ def run(cmd, timeout=60):
                           stdin=subprocess.DEVNULL, timeout=timeout)
 
 
-def gen_matugen(image, mode):
-    base = ["matugen", "image", image, "--mode", mode, "--json", "hex", "--dry-run"]
+def gen_matugen(image, mode, scheme="scheme-tonal-spot"):
+    base = ["matugen", "image", image, "--mode", mode, "--type", scheme,
+            "--json", "hex", "--dry-run"]
     # --source-color-index 0 stops matugen >= 3 asking which source colour to
-    # use; older versions reject the flag, so retry without it.
+    # use; older versions reject the flag, so retry without it. scheme-smart
+    # needs matugen >= 4.2, so as a last resort retry with the default type.
     res = run(base + ["--source-color-index", "0"])
     if res.returncode != 0:
         res = run(base)
+    if res.returncode != 0 and scheme != "scheme-tonal-spot":
+        res = run([a for a in base if a not in ("--type", scheme)])
     if res.returncode != 0:
         raise RuntimeError(f"matugen exited {res.returncode}: {res.stderr.strip()[:300]}")
     data = json.loads(res.stdout)
@@ -489,6 +500,7 @@ def main(argv):
             last = json.load(fh)
         if (last.get("image") == image and last.get("engine") == engine
                 and last.get("mode") == cfg["mode"]
+                and last.get("scheme") == cfg["matugenScheme"]
                 and time.time() - float(last.get("ts", 0)) < 20):
             if lock_file:
                 lock_file.close()
@@ -498,15 +510,17 @@ def main(argv):
 
     try:
         mode = resolve_mode(cfg["mode"])
-        variant = GENERATORS[engine](image, mode)
+        variant = GENERATORS[engine](image, mode, cfg["matugenScheme"]) if engine == "matugen" else GENERATORS[engine](image, mode)
         path = write_palette(variant)
         apply_to_noctalia(cfg["mode"], mode)
-        log(f"{engine} ({mode}) palette from {image} -> {path}")
+        extra = f", {cfg['matugenScheme']}" if engine == "matugen" else ""
+        log(f"{engine} ({mode}{extra}) palette from {image} -> {path}")
         try:
             os.makedirs(os.path.dirname(state_path), exist_ok=True)
             with open(state_path, "w", encoding="utf-8") as fh:
                 json.dump({"image": image, "engine": engine,
-                           "mode": cfg["mode"], "ts": time.time()}, fh)
+                           "mode": cfg["mode"], "scheme": cfg["matugenScheme"],
+                           "ts": time.time()}, fh)
         except OSError:
             pass
     except Exception as exc:  # never break a wallpaper change

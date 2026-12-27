@@ -107,7 +107,8 @@
   },
   "palette": {
     "engine": "noctalia",
-    "mode": "auto"
+    "mode": "auto",
+    "matugenScheme": "scheme-tonal-spot"
   },
   "plugins": {
     "enabled": [
