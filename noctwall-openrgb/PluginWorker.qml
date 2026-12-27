@@ -142,7 +142,7 @@ Item {
     function cycleMode(delta) {
         const wp = worker.api ? worker.api.centeredWallPath : ""
         let args = [delta > 0 ? "--next" : "--prev"]
-        if (wp) args = args.concat(["--image", wp]))
+        if (wp) args = args.concat(["--image", wp])
         worker.runSync(args)
     }
 
