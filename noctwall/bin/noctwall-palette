@@ -95,8 +95,10 @@ def load_palette_cfg():
             cfg["mode"] = section["mode"]
         if section.get("matugenScheme") in MATUGEN_SCHEMES:
             cfg["matugenScheme"] = section["matugenScheme"]
-        if section.get("noctaliaScheme") in NOCTALIA_SCHEMES:
-            cfg["noctaliaScheme"] = section["noctaliaScheme"]
+        ns = section.get("noctaliaScheme")
+        if ns in NOCTALIA_SCHEMES or (isinstance(ns, str)
+                and ns.startswith("community:") and 10 < len(ns) < 80):
+            cfg["noctaliaScheme"] = ns
         if section.get("pywalBackend") in PYWAL_BACKENDS:
             cfg["pywalBackend"] = section["pywalBackend"]
         if section.get("wallustPalette") in WALLUST_PALETTES:
@@ -464,6 +466,25 @@ def restore_previous_scheme():
         log(f"restoring previous scheme failed: {exc}")
 
 
+def refresh_openrgb_default(image):
+    """OpenRGB mode 0 (Default) follows the colour scheme: after a scheme
+    change, re-sync it so e.g. monochrome lighting stays monochrome. The
+    sync tool reads Noctalia's kitty template, so give templates a moment
+    to regenerate first."""
+    try:
+        state = os.path.join(xdg("XDG_CACHE_HOME", "~/.cache"),
+                             "noctwall", "openrgb", "g213-mode")
+        with open(state, encoding="utf-8") as fh:
+            if fh.read().strip() != "0":
+                return
+        sync = os.path.expanduser("~/.local/bin/noctwall-openrgb-sync")
+        if os.path.exists(sync):
+            time.sleep(0.6)
+            run([sync, "--image", image], timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def apply_to_noctalia(cfg_mode, mode):
     if not shutil.which("noctalia"):
         log("noctalia binary not found; palette file written but not selected")
@@ -492,17 +513,22 @@ def main(argv):
     if engine == "noctalia":
         scheme = cfg["noctaliaScheme"]
         if scheme != "previous":
-            if current_scheme() != f"wallpaper {scheme}":
+            if scheme.startswith("community:"):
+                kind, name = "community", scheme[len("community:"):]
+            else:
+                kind, name = "wallpaper", scheme
+            if current_scheme() != f"{kind} {name}":
                 try:
                     res = run(["noctalia", "msg", "color-scheme-set",
-                               "wallpaper", scheme], timeout=10)
+                               kind, name], timeout=10)
                     if res.returncode == 0:
-                        log(f"native engine: wallpaper scheme '{scheme}'")
+                        log(f"native engine: {kind} scheme '{name}'")
+                        refresh_openrgb_default(image)
                     else:
-                        log(f"setting wallpaper scheme '{scheme}' failed "
+                        log(f"setting {kind} scheme '{name}' failed "
                             f"({res.returncode})")
                 except (OSError, subprocess.TimeoutExpired) as exc:
-                    log(f"setting wallpaper scheme failed: {exc}")
+                    log(f"setting {kind} scheme failed: {exc}")
             return 0
         restore_previous_scheme()
         return 0
@@ -552,6 +578,7 @@ def main(argv):
         variant = GENERATORS[engine](image, mode, variant_key)
         path = write_palette(variant)
         apply_to_noctalia(cfg["mode"], mode)
+        refresh_openrgb_default(image)
         extra = f", {variant_key}"
         log(f"{engine} ({mode}{extra}) palette from {image} -> {path}")
         try:

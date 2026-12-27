@@ -77,7 +77,7 @@ Item {
             Text {
                 id: modeLabel
                 anchors.centerIn: parent
-                text: (zoneDock.modeIdx + 1) + "/" + Math.max(1, zoneDock.modeCount) + "  ·  " + (zoneDock.modeObj ? zoneDock.modeObj.name : "Accent & Glow")
+                text: zoneDock.modeIdx + "/" + Math.max(1, zoneDock.modeCount - 1) + "  ·  " + (zoneDock.modeObj ? zoneDock.modeObj.name : "Accent & Glow")
                 color: "#e6e9ef"
                 font.pixelSize: 12
                 font.weight: Font.Medium
@@ -109,7 +109,7 @@ Item {
         }
 
         Rectangle {
-            visible: zoneDock.modeIdx >= 6 && !zoneDock.isEdOpen
+            visible: zoneDock.modeIdx >= 7 && !zoneDock.isEdOpen
             width: 22; height: 22; radius: 6
             color: "#cc2b1418"
             border.width: 1; border.color: "#80ff6b6b"

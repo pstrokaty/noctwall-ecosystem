@@ -151,7 +151,7 @@ Item {
         const m = worker.activeModeObj()
         worker.editorColors = (m && m.colors && m.colors.length >= 5) ? m.colors.slice(0, 5) : ["#7aa2f7", "#bb9af7", "#f7768e", "#e0af68", "#7dcfff"]
         worker.editorZone = 0
-        worker.editorName = "Custom #" + (Math.max(0, worker.modes.length - 6) + 1)
+        worker.editorName = "Custom #" + (Math.max(0, worker.modes.length - 7) + 1)
         worker.editorOpen = true
         if (worker.api) worker.api.editorOpen = true
     }
@@ -187,7 +187,7 @@ Item {
     function saveEditorProfile() {
         const wp = worker.api ? worker.api.centeredWallPath : ""
         if (!wp) return
-        const nm = worker.editorName.trim() || ("Custom #" + (Math.max(0, worker.modes.length - 6) + 1))
+        const nm = worker.editorName.trim() || ("Custom #" + (Math.max(0, worker.modes.length - 7) + 1))
         let args = ["--add-custom", wp, nm, worker.editorColors.join(",")]
         worker.editorOpen = false
         if (worker.api) {
@@ -199,7 +199,7 @@ Item {
 
     function deleteActiveCustom() {
         const wp = worker.api ? worker.api.centeredWallPath : ""
-        if (!wp || worker.modeIdx < 6) return
+        if (!wp || worker.modeIdx < 7) return
         let args = ["--del-custom", wp, String(worker.modeIdx)]
         worker.runSync(args)
     }

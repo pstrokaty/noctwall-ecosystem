@@ -111,7 +111,8 @@
     "matugenScheme": "scheme-tonal-spot",
     "noctaliaScheme": "previous",
     "pywalBackend": "wal",
-    "wallustPalette": "auto"
+    "wallustPalette": "auto",
+    "showOnCarousel": false
   },
   "plugins": {
     "enabled": [

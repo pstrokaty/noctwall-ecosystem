@@ -187,6 +187,11 @@ class PaletteTest(unittest.TestCase):
         self.assertIn("noctalia msg color-scheme-set wallpaper m3-rainbow",
                       self.calls_text())
 
+    def test_community_palette_applied(self):
+        self.run_tool("noctalia", extra={"noctaliaScheme": "community:Lilac AMOLED"})
+        self.assertIn("noctalia msg color-scheme-set community Lilac AMOLED",
+                      self.calls_text())
+
     def test_pywal_backend(self):
         self.run_tool("pywal", extra={"pywalBackend": "colorz"})
         self.assertIn("--backend colorz", self.calls_text())

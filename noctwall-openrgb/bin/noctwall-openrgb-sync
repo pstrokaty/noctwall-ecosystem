@@ -328,14 +328,14 @@ if args.add_custom is not None:
         db[rk] = lst
         save_json_atomic(custom_file, db)
         args.image = img_arg
-        args.mode = 6 + len(lst) - 1
+        args.mode = 7 + len(lst) - 1
 
 if args.del_custom is not None:
     img_arg, idx_str = args.del_custom
     db = load_json_dict(custom_file)
     rk = wall_rel_key(img_arg)
     lst = db.get(rk) if isinstance(db.get(rk), list) else []
-    idx = int(idx_str) - 6 if int(idx_str) >= 6 else int(idx_str)
+    idx = int(idx_str) - 7 if int(idx_str) >= 7 else int(idx_str)
     if 0 <= idx < len(lst):
         lst.pop(idx)
         if lst:
@@ -344,7 +344,7 @@ if args.del_custom is not None:
             db.pop(rk, None)
         save_json_atomic(custom_file, db)
     args.image = img_arg
-    args.mode = max(0, min(int(idx_str) - 1, 5 + len(lst)))
+    args.mode = max(0, min(int(idx_str) - 1, 6 + len(lst)))
 
 active = int(state_file.read_text().strip()) if state_file.exists() and state_file.read_text().strip().isdigit() else 0
 target_wall = pathlib.Path(args.image).expanduser() if args.image else None
@@ -364,6 +364,12 @@ if target_wall is not None and target_wall.exists():
     modes = list(base_modes) + get_custom_modes(target_wall)
 else:
     modes, pool = build_modes_and_pool(parse_noctalia())
+
+# Mode 0 "Default": colours from the current Noctalia colour scheme (via its
+# kitty template), not from the wallpaper image -- so e.g. a monochrome
+# scheme gives monochrome lighting. Rebuilt fresh on every run.
+scheme_modes, _ = build_modes_and_pool(parse_noctalia())
+modes = [{"name": "Default", "colors": scheme_modes[0]["colors"]}] + modes
 
 if args.mode is not None: active = args.mode % len(modes)
 elif args.next: active = (active + 1) % len(modes)
