@@ -31,10 +31,12 @@ ln -sfn "../../noctwall-openrgb" "$REPO_DIR/noctwall/plugins/noctwall-openrgb"
 ln -sfn "../../noctwall-studio" "$REPO_DIR/noctwall/plugins/noctwall-studio"
 
 chmod +x "$REPO_DIR/noctwall/bin/noctwall-fx"
+chmod +x "$REPO_DIR/noctwall/bin/noctwall-palette"
 chmod +x "$REPO_DIR/noctwall/scripts/"*.sh
 chmod +x "$REPO_DIR/noctwall-openrgb/bin/noctwall-openrgb-sync"
 
 ln -sfn "$REPO_DIR/noctwall/bin/noctwall-fx" "$LOCAL_BIN/noctwall-fx"
+ln -sfn "$REPO_DIR/noctwall/bin/noctwall-palette" "$LOCAL_BIN/noctwall-palette"
 ln -sfn "$REPO_DIR/noctwall/scripts/backend-get.sh" "$LOCAL_BIN/noctwall-backend-get"
 ln -sfn "$REPO_DIR/noctwall/scripts/backend-set.sh" "$LOCAL_BIN/noctwall-backend-set"
 ln -sfn "$REPO_DIR/noctwall-openrgb/bin/noctwall-openrgb-sync" "$LOCAL_BIN/noctwall-openrgb-sync"

@@ -67,6 +67,7 @@ noctwall-ecosystem/
 ├── install.sh              # Automated installer (venv, symlinks, shaders, systemd service)
 ├── noctwall/               # Core Quickshell daemon (WallpaperFx + WallpaperPicker + Plugin API)
 │   ├── bin/noctwall-fx     # BiRefNet silhouette & Dijkstra arrival map generator + cache warmer
+│   ├── bin/noctwall-palette # External palette generators (matugen/pywal/wallust) -> Noctalia palette
 │   ├── shaders/            # GLSL fragment shaders & compiled .qsb binaries
 │   ├── scripts/            # Thumbnail generator & wallpaper switching helpers
 │   ├── plugins/            # Symlinked plugin slots (PluginWorker, BottomSlot, StageOverlay)
@@ -115,6 +116,40 @@ Install the local `BiRefNet` runtime and pre-download the model weights (~210 MB
 ~/.local/share/noctwall/venv/bin/pip install rembg onnxruntime opencv-python-headless
 noctwall-fx warm ~/Pictures/Wallpapers
 ```
+
+---
+
+## Palette Generators
+
+By default Noctalia derives the shell palette from the wallpaper itself
+(`palette.engine: "noctalia"` in `config.json`). If you prefer a different
+colour-extraction algorithm, NoctWall can run an external generator after
+each wallpaper change and hand the result to Noctalia as a custom palette
+(`~/.config/noctalia/palettes/NoctWall.json`, selected via
+`noctalia msg color-scheme-set custom NoctWall`). Pick the engine in
+**NoctWall Studio → Palette Generator**, or edit `config.json`:
+
+```json
+"palette": { "engine": "matugen", "mode": "auto" }
+```
+
+- **Engines:** `noctalia` (native, default), `matugen` (Material You),
+  `pywal` (`wal`, 16 ANSI colours), `wallust` (16 ANSI colours). The
+  generator binaries are optional dependencies — install only the one you
+  pick. On Arch/CachyOS: `matugen` is in the official `extra` repo
+  (`sudo pacman -S matugen`), while `wallust` and `python-pywal16` (the
+  maintained pywal fork providing `wal`) are in the AUR
+  (`paru -S wallust` / `paru -S python-pywal16`).
+- **Mode:** `auto` follows Noctalia's current theme mode; `dark`/`light`
+  pin both the generator and Noctalia to that mode.
+- Generators only derive colours: they never set the wallpaper (NoctWall's
+  shader transition does that, once) and they run detached, so transitions
+  are never blocked. If the chosen tool is missing or fails, NoctWall logs
+  to `~/.cache/noctwall/palette.log` and keeps the native palette.
+- Scope is the Noctalia palette only: matugen templates and wallust
+  templates are not run (pywal still writes its usual `~/.cache/wal/` files).
+  To go back to native generation, set the engine to `noctalia` in Studio
+  and re-pick a colour scheme in Noctalia's settings.
 
 ---
 

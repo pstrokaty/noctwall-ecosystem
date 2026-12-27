@@ -105,6 +105,10 @@
       }
     }
   },
+  "palette": {
+    "engine": "noctalia",
+    "mode": "auto"
+  },
   "plugins": {
     "enabled": [
       "noctwall-studio"

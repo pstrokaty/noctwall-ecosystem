@@ -708,6 +708,43 @@ Item {
 
                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
 
+                SectionHeader { text: "PALETTE GENERATOR" }
+
+                CycleRow {
+                    label: "Engine (applies on next wallpaper change)"
+                    sectionName: "palette"
+                    keyName: "engine"
+                    defaultVal: "noctalia"
+                    options: [
+                        {key:"noctalia", label:"Noctalia"},
+                        {key:"matugen",  label:"matugen"},
+                        {key:"pywal",    label:"pywal"},
+                        {key:"wallust",  label:"wallust"}
+                    ]
+                }
+
+                CycleRow {
+                    label: "Mode"
+                    sectionName: "palette"
+                    keyName: "mode"
+                    defaultVal: "auto"
+                    options: [
+                        {key:"auto",  label:"Auto"},
+                        {key:"dark",  label:"Dark"},
+                        {key:"light", label:"Light"}
+                    ]
+                }
+
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: "External engines need matugen, wal (pywal) or wallust installed; if missing, NoctWall keeps the native Noctalia palette. Auto follows Noctalia's theme mode."
+                    color: "#7e879c"
+                    font.pixelSize: 10
+                }
+
+                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.1) }
+
                 SectionHeader { text: "WALLPAPER PATHS & CACHE" }
 
                 Text { text: "Wallpapers Directory"; color: "#9aa3ba"; font.pixelSize: 10 }
